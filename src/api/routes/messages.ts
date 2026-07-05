@@ -92,15 +92,21 @@ export default async function messageRoutes(app: FastifyInstance) {
     const page = Number((query as any).page) || 1
     const limit = Number((query as any).limit) || 50
     const skip = (page - 1) * limit
+    const direction = (query as any).direction as string | undefined // "incoming" | "outgoing"
+
+    const where: Record<string, unknown> = { tenantId }
+    if (direction === "incoming" || direction === "outgoing") {
+      where.direction = direction
+    }
 
     const [messages, total] = await Promise.all([
       prisma.messageLog.findMany({
-        where: { tenantId },
+        where,
         orderBy: { createdAt: "desc" },
         skip,
         take: limit,
       }),
-      prisma.messageLog.count({ where: { tenantId } }),
+      prisma.messageLog.count({ where }),
     ])
 
     return { messages, total, page, totalPages: Math.ceil(total / limit) }

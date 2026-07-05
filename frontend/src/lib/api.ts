@@ -119,11 +119,16 @@ export function sendMessage(to: string, text: string, type?: string, mediaUrl?: 
   )
 }
 
-export function listMessages(page = 1, limit = 50) {
+export function listMessages(page = 1, limit = 50, direction?: string) {
+  const dir = direction ? `&direction=${direction}` : ""
   return request<{ messages: any[]; total: number; page: number; totalPages: number }>(
     "GET",
-    `/api/v1/messages?page=${page}&limit=${limit}`,
+    `/api/v1/messages?page=${page}&limit=${limit}${dir}`,
   )
+}
+
+export function listIncomingMessages(page = 1, limit = 50) {
+  return listMessages(page, limit, "incoming")
 }
 
 // ─── Stats ────────────────────────────────────────────────────────

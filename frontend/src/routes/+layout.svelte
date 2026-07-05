@@ -20,11 +20,14 @@
     MessageCircle,
     LogOut,
     Settings,
+    PanelLeftClose,
+    PanelLeft,
     } from "lucide-svelte";
 
     let keyInput = $state("");
     let checkingKey = $state(false);
     let showHelp = $state(false);
+    let sidebarCollapsed = $state(false);
 
     const nav = [
         { href: "/", label: "Dashboard", icon: LayoutDashboard, shortcut: "1" },
@@ -115,18 +118,33 @@
     <!-- Sidebar -->
     {#if $apiKey}
         <aside
-            class="w-60 bg-white border-r border-warm-border flex flex-col shrink-0"
+            class="bg-white border-r border-warm-border flex flex-col shrink-0 transition-all duration-200 {sidebarCollapsed
+                ? 'w-16'
+                : 'w-60'}"
         >
-            <div class="p-5 border-b border-warm-border">
-                <div class="flex items-center gap-2.5">
-                    <MessageCircle class="w-5 h-5 text-forest" />
-                    <div>
-                        <h1 class="font-semibold text-warm-text text-sm">
+            <div class="p-5 border-b border-warm-border flex items-center gap-2.5">
+                <MessageCircle class="w-5 h-5 text-forest shrink-0" />
+                {#if !sidebarCollapsed}
+                    <div class="flex-1 min-w-0">
+                        <h1 class="font-semibold text-warm-text text-sm truncate">
                             WhatsApp
                         </h1>
                         <p class="text-xs text-warm-muted">Service</p>
                     </div>
-                </div>
+                {/if}
+                <button
+                    onclick={() => (sidebarCollapsed = !sidebarCollapsed)}
+                    class="p-1 rounded-lg hover:bg-[#F5F3EE] text-warm-muted hover:text-warm-text transition-colors {sidebarCollapsed
+                        ? 'mx-auto'
+                        : ''}"
+                    title={sidebarCollapsed ? 'Développer' : 'Réduire'}
+                >
+                    {#if sidebarCollapsed}
+                        <PanelLeft class="w-4 h-4" />
+                    {:else}
+                        <PanelLeftClose class="w-4 h-4" />
+                    {/if}
+                </button>
             </div>
 
             <nav class="flex-1 p-3 space-y-1">
@@ -137,12 +155,15 @@
                             .url.pathname === item.href
                             ? 'bg-moss-light text-forest font-medium'
                             : 'text-warm-muted hover:bg-[#F5F3EE] hover:text-warm-text'}"
+                        title={sidebarCollapsed ? item.label : ''}
                     >
-                        <svelte:component this={item.icon} class="w-4 h-4" />
-                        <span class="flex-1">{item.label}</span>
-                        <span class="text-[10px] text-warm-muted/50 font-mono"
-                            >Ctrl+{item.shortcut}</span
-                        >
+                        <svelte:component this={item.icon} class="w-4 h-4 shrink-0" />
+                        {#if !sidebarCollapsed}
+                            <span class="flex-1 truncate">{item.label}</span>
+                            <span class="text-[10px] text-warm-muted/50 font-mono"
+                                >Ctrl+{item.shortcut}</span
+                            >
+                        {/if}
                     </a>
                 {/each}
             </nav>
@@ -151,19 +172,25 @@
                 <button
                     onclick={() => (showHelp = true)}
                     class="w-full flex items-center gap-2 px-3 py-2 text-sm text-warm-muted hover:bg-[#F5F3EE] hover:text-warm-text rounded-lg transition-colors"
+                    title={sidebarCollapsed ? 'Raccourcis' : ''}
                 >
                     <span
-                        class="flex items-center justify-center w-4 h-4 text-[10px] font-mono border border-current rounded"
+                        class="flex items-center justify-center w-4 h-4 text-[10px] font-mono border border-current rounded shrink-0"
                         >?</span
                     >
-                    Raccourcis
+                    {#if !sidebarCollapsed}
+                        <span>Raccourcis</span>
+                    {/if}
                 </button>
                 <button
                     onclick={disconnect}
                     class="w-full flex items-center gap-2 px-3 py-2 text-sm text-warm-muted hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                    title={sidebarCollapsed ? 'Déconnexion' : ''}
                 >
-                    <LogOut class="w-4 h-4" />
-                    Déconnexion
+                    <LogOut class="w-4 h-4 shrink-0" />
+                    {#if !sidebarCollapsed}
+                        <span>Déconnexion</span>
+                    {/if}
                 </button>
             </div>
         </aside>

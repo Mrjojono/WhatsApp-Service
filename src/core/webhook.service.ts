@@ -74,6 +74,25 @@ class WebhookService {
 
     const payloadStr = JSON.stringify(payload)
 
+    // Stocker le message entrant dans MessageLog
+    prisma.messageLog
+      .create({
+        data: {
+          tenantId,
+          direction: "incoming",
+          from,
+          to: from,
+          body,
+          status: "received",
+          type: payload.data.type,
+          externalId: payload.data.msgId,
+          deliveredAt: new Date(),
+        },
+      })
+      .catch((err) =>
+        logger.error({ err: err.message }, "Echec stockage message entrant"),
+      )
+
     for (const wh of webhooks) {
       const signature = crypto
         .createHmac("sha256", wh.secret)

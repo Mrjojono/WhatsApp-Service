@@ -3,6 +3,7 @@
     import { getStats, getMyStats, listSessions, health } from "$lib/api";
     import { isAdmin, addToast } from "$lib/stores";
     import { Smartphone, MessageSquare, Clock, Building2 } from "lucide-svelte";
+    import StatCard from "$lib/components/StatCard.svelte";
     import Skeleton from "$lib/components/Skeleton.svelte";
 
     let stats = $state({ tenants: 0, messages: 0, activeSessions: 0 });
@@ -68,49 +69,11 @@
     {:else}
         <div class="grid grid-cols-{$isAdmin ? 4 : 3} gap-4 mb-8">
             {#if $isAdmin}
-                <div class="bg-white rounded-xl border border-warm-border p-5">
-                    <div class="flex items-center gap-2 text-moss mb-1">
-                        <Building2 class="w-4 h-4" />
-                        <span class="text-xs font-medium">Tenants</span>
-                    </div>
-                    <p class="text-2xl font-bold text-warm-text">
-                        {stats.tenants}
-                    </p>
-                    <p class="text-xs text-warm-muted mt-1">enregistrés</p>
-                </div>
+                <StatCard icon={Building2} label="Tenants" value={stats.tenants} sub="enregistrés" />
             {/if}
-            <div class="bg-white rounded-xl border border-warm-border p-5">
-                <div class="flex items-center gap-2 text-moss mb-1">
-                    <Smartphone class="w-4 h-4" />
-                    <span class="text-xs font-medium">Sessions</span>
-                </div>
-                <p class="text-2xl font-bold text-warm-text">
-                    {stats.activeSessions}
-                </p>
-                <p class="text-xs text-warm-muted mt-1">actives</p>
-            </div>
-
-            <div class="bg-white rounded-xl border border-warm-border p-5">
-                <div class="flex items-center gap-2 text-moss mb-1">
-                    <MessageSquare class="w-4 h-4" />
-                    <span class="text-xs font-medium">Messages</span>
-                </div>
-                <p class="text-2xl font-bold text-warm-text">
-                    {stats.messages}
-                </p>
-                <p class="text-xs text-warm-muted mt-1">envoyés</p>
-            </div>
-
-            <div class="bg-white rounded-xl border border-warm-border p-5">
-                <div class="flex items-center gap-2 text-moss mb-1">
-                    <Clock class="w-4 h-4" />
-                    <span class="text-xs font-medium">Uptime</span>
-                </div>
-                <p class="text-2xl font-bold text-warm-text">
-                    {formatUptime(uptime)}
-                </p>
-                <p class="text-xs text-warm-muted mt-1">en ligne</p>
-            </div>
+            <StatCard icon={Smartphone} label="Sessions" value={stats.activeSessions} sub="actives" />
+            <StatCard icon={MessageSquare} label="Messages" value={stats.messages} sub="envoyés" />
+            <StatCard icon={Clock} label="Uptime" value={formatUptime(uptime)} sub="en ligne" />
         </div>
 
         {#if sessionsList.length > 0}

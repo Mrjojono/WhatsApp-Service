@@ -78,9 +78,11 @@ model MessageLog {
   id          String    @id @default(cuid())
   tenantId    String
   tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  to          String // Numero destinataire (format international, ex: "22890123456")
+  direction   String    @default("outgoing") // outgoing | incoming
+  from        String? // Expediteur (pour messages entrants)
+  to          String // Destinataire (pour messages sortants)
   body        String // Contenu du message
-  status      String    @default("pending") // pending | sent | delivered | read | failed
+  status      String    @default("pending") // pending | sent | delivered | read | failed | received
   type        String    @default("text") // text | image | document | audio
   externalId  String? // ID retourne par WhatsApp
   errorMsg    String? // Message d'erreur si failed

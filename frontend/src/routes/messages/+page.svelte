@@ -1,9 +1,10 @@
 <script lang="ts">
     import { onMount } from "svelte";
-    import { sendMessage, listMessages, listSessions } from "$lib/api";
+    import { sendMessage, listMessages, listIncomingMessages, listSessions } from "$lib/api";
     import { addToast } from "$lib/stores";
-    import { RefreshCw } from "lucide-svelte";
-    import Skeleton from "$lib/components/Skeleton.svelte";
+    import { RefreshCw, Inbox, Send } from "lucide-svelte";
+    import Pagination from "$lib/components/Pagination.svelte";
+    import MessageList from "$lib/components/MessageList.svelte";
 
     let to = $state("");
     let text = $state("");
@@ -15,6 +16,7 @@
 
     let sessions = $state<any[]>([]);
     let selectedSession = $state("");
+    let tab = $state<"outgoing" | "incoming">("outgoing");
 
     onMount(async () => {
         await loadSessions();
@@ -25,7 +27,6 @@
         try {
             const res = await listSessions();
             sessions = res.sessions;
-            // Auto-sélectionner la première session connectée
             if (!selectedSession) {
                 const connected = sessions.find(
                     (s: any) => s.status === "connected",
@@ -40,13 +41,20 @@
     async function refresh() {
         loading = true;
         try {
-            const res = await listMessages(page);
+            const fn = tab === "incoming" ? listIncomingMessages : listMessages;
+            const res = await fn(page);
             messages = res.messages;
             totalPages = res.totalPages;
         } catch (e: any) {
             addToast(e.message, "error");
         }
         loading = false;
+    }
+
+    function switchTab(t: "outgoing" | "incoming") {
+        tab = t;
+        page = 1;
+        refresh();
     }
 
     async function handleSend() {
@@ -158,7 +166,26 @@
         <div
             class="px-5 py-3 border-b border-warm-border flex items-center justify-between"
         >
-            <span class="text-sm font-medium text-warm-text">Historique</span>
+            <div class="flex items-center gap-1">
+                <button
+                    onclick={() => switchTab("outgoing")}
+                    class="px-3 py-1.5 text-xs font-medium rounded-lg transition-colors {tab === 'outgoing'
+                        ? 'bg-forest text-white'
+                        : 'text-warm-muted hover:text-warm-text'}"
+                >
+                    <Send class="w-3 h-3 inline mr-1" />
+                    Envoyés
+                </button>
+                <button
+                    onclick={() => switchTab("incoming")}
+                    class="px-3 py-1.5 text-xs font-medium rounded-lg transition-colors {tab === 'incoming'
+                        ? 'bg-forest text-white'
+                        : 'text-warm-muted hover:text-warm-text'}"
+                >
+                    <Inbox class="w-3 h-3 inline mr-1" />
+                    Reçus
+                </button>
+            </div>
             <button
                 onclick={refresh}
                 class="text-xs text-warm-muted hover:text-warm-text"
@@ -166,90 +193,8 @@
             >
         </div>
 
-        {#if loading}
-            <div class="divide-y divide-warm-border">
-                {#each { length: 4 } as _}
-                    <div class="px-5 py-3 space-y-2">
-                        <div class="flex items-center justify-between">
-                            <Skeleton width="100px" height="14px" />
-                            <Skeleton width="80px" height="14px" />
-                        </div>
-                        <Skeleton width="80%" height="14px" />
-                    </div>
-                {/each}
-            </div>
-        {:else if messages.length === 0}
-            <div class="p-8 text-center text-sm text-warm-muted">
-                Aucun message envoyé.
-            </div>
-        {:else}
-            <div class="divide-y divide-warm-border max-h-96 overflow-y-auto">
-                {#each messages as msg}
-                    <div class="px-5 py-3">
-                        <div class="flex items-center justify-between mb-1">
-                            <span class="text-xs font-medium text-warm-text"
-                                >+{msg.to}</span
-                            >
-                            <div class="flex items-center gap-2">
-                                <span
-                                    class="text-xs px-1.5 py-0.5 rounded-full font-medium"
-                                    class:bg-green-100={msg.status === "sent"}
-                                    class:text-green-800={msg.status === "sent"}
-                                    class:bg-blue-100={msg.status === "pending"}
-                                    class:text-blue-800={msg.status ===
-                                        "pending"}
-                                    class:bg-red-100={msg.status === "failed"}
-                                    class:text-red-800={msg.status === "failed"}
-                                >
-                                    {msg.status}
-                                </span>
-                            </div>
-                        </div>
-                        <p class="text-sm text-warm-muted line-clamp-2">
-                            {msg.body}
-                        </p>
-                        <div class="flex items-center gap-3 mt-1">
-                            <span class="text-[11px] text-warm-muted">
-                                créé {new Date(msg.createdAt).toLocaleString(
-                                    "fr-FR",
-                                )}
-                            </span>
-                            {#if msg.sentAt}
-                                <span class="text-[11px] text-green-600">
-                                    envoyé {new Date(msg.sentAt).toLocaleString(
-                                        "fr-FR",
-                                    )}
-                                </span>
-                            {/if}
-                        </div>
-                    </div>
-                {/each}
-            </div>
+        <MessageList {messages} {loading} emptyText={tab === "incoming" ? "Aucun message reçu" : "Aucun message envoyé"} />
 
-            <!-- Pagination -->
-            {#if totalPages > 1}
-                <div
-                    class="px-5 py-3 border-t border-warm-border flex items-center justify-center gap-2"
-                >
-                    <button
-                        onclick={() => goToPage(page - 1)}
-                        disabled={page <= 1}
-                        class="px-3 py-1 text-xs border border-warm-border rounded-lg disabled:opacity-30 hover:bg-[#F5F3EE] transition-colors"
-                    >
-                        ←
-                    </button>
-                    <span class="text-xs text-warm-muted"
-                        >{page} / {totalPages}</span
-                    >
-                    <button
-                        onclick={() => goToPage(page + 1)}
-                        disabled={page >= totalPages}
-                        class="px-3 py-1 text-xs border border-warm-border rounded-lg disabled:opacity-30 hover:bg-[#F5F3EE] transition-colors"
-                    >
-                        →
-                    </button>
-                </div>
-            {/if}
-        {/if}
+        <Pagination {page} {totalPages} onPageChange={goToPage} />
     </div>
 </div>
