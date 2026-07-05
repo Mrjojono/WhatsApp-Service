@@ -25,6 +25,8 @@ export interface SendMessageJob {
     content: AnyMessageContent;
     logId: string;
     tenantId: string;
+    broadcastId?: string;
+    scheduledAt?: string; // ISO string
 }
 
 // ─── Creation de la file ──────────────────────────────────────────────

@@ -111,11 +111,11 @@ export function getSessionQR(sessionId: string) {
 }
 
 // ─── Messages ─────────────────────────────────────────────────────
-export function sendMessage(to: string, text: string, type?: string, mediaUrl?: string, sessionId?: string) {
+export function sendMessage(to: string, text: string, type?: string, mediaUrl?: string, sessionId?: string, buttons?: { id: string; text: string }[]) {
   return request<{ success: boolean; messageId: string; status: string }>(
     "POST",
     "/api/v1/messages",
-    { to, text, type, mediaUrl, sessionId },
+    { to, text, type, mediaUrl, sessionId, buttons },
   )
 }
 
@@ -129,6 +129,50 @@ export function listMessages(page = 1, limit = 50, direction?: string) {
 
 export function listIncomingMessages(page = 1, limit = 50) {
   return listMessages(page, limit, "incoming")
+}
+
+export function sendScheduledMessage(to: string, text: string, scheduledAt: string, type?: string, mediaUrl?: string, sessionId?: string, buttons?: { id: string; text: string }[]) {
+  return request<{ success: boolean; messageId: string; status: string }>(
+    "POST",
+    "/api/v1/messages",
+    { to, text, type, mediaUrl, sessionId, scheduledAt, buttons },
+  )
+}
+
+export function broadcastMessage(to: string[], text: string, scheduledAt?: string, type?: string, mediaUrl?: string, sessionId?: string, buttons?: { id: string; text: string }[]) {
+  return request<{ success: boolean; broadcastId: string; total: number; status: string }>(
+    "POST",
+    "/api/v1/messages/broadcast",
+    { to, text, type, mediaUrl, sessionId, scheduledAt, buttons },
+  )
+}
+
+export function listScheduledMessages(page = 1, limit = 50) {
+  return request<{ messages: any[]; total: number; page: number; totalPages: number }>(
+    "GET",
+    `/api/v1/messages/scheduled?page=${page}&limit=${limit}`,
+  )
+}
+
+export function cancelScheduledMessage(id: string) {
+  return request<{ success: boolean }>("DELETE", `/api/v1/messages/scheduled/${id}`)
+}
+
+// ─── Contacts ────────────────────────────────────────────────────
+export function listContacts() {
+  return request<{ contacts: any[] }>("GET", "/api/v1/contacts")
+}
+
+export function createContact(name: string, phone: string) {
+  return request<{ success: boolean; contact: any }>("POST", "/api/v1/contacts", { name, phone })
+}
+
+export function deleteContact(id: string) {
+  return request<{ success: boolean }>("DELETE", `/api/v1/contacts/${id}`)
+}
+
+export function searchContacts(q: string) {
+  return request<{ contacts: any[] }>("GET", `/api/v1/contacts/search?q=${encodeURIComponent(q)}`)
 }
 
 // ─── Stats ────────────────────────────────────────────────────────

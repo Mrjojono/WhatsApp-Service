@@ -1,5 +1,6 @@
 import mongoose, { Schema, Document } from "mongoose";
 import type { AuthenticationCreds, AuthenticationState, SignalDataSet, SignalDataTypeMap } from "baileys";
+import { initAuthCreds } from "baileys/lib/Utils/auth-utils.js";
 import pino from "pino";
 
 export interface ISession extends Document {
@@ -128,7 +129,19 @@ export async function useMongoDBAuthState(
       ).catch((err: Error) =>
         logger.error({ err: err.message }, "Echec migration fichiers → MongoDB"),
       )
-      logger.info(`✅ Credentials migres depuis fichiers pour ${sessionId}`)
+      logger.info(`Credentials migres depuis fichiers pour ${sessionId}`)
+    } else {
+      // Aucun creds stocké : générer des credentials frais pour Baileys
+      creds = initAuthCreds()
+      keysData = {}
+      await SessionModel.updateOne(
+        { sessionId },
+        { $set: { creds: creds as Record<string, unknown>, keys: {} } },
+        { upsert: true },
+      ).catch((err: Error) =>
+        logger.error({ err: err.message }, "Echec init creds MongoDB"),
+      )
+      logger.info(`Credentials frais generes pour ${sessionId}`)
     }
   }
 

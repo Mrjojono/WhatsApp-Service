@@ -15,4 +15,4 @@
   class:rounded-lg={rounded === "lg"}
   class:rounded-xl={rounded === "xl"}
   class:rounded-full={rounded === "full"}
-/>
+></div>

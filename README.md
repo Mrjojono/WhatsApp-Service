@@ -82,11 +82,70 @@ ADMIN_KEY="votre-cle-secrete"
 Le tableau de bord SvelteKit (accessible à http://localhost:3000) permet de :
 
 - Voir les stats en temps réel (sessions actives, messages envoyés)
-- Démarrer/arrêter des sessions WhatsApp
-- Envoyer des messages depuis l'interface
+- Démarrer/arrêter des sessions WhatsApp avec QR code
+- Envoyer des messages simples, programmés, ou avec boutons interactifs
+- Diffusion (broadcast) vers plusieurs destinataires
 - Gérer les tenants et clés API
+- Gérer un carnet de contacts
 - Configurer les webhooks
 - Consulter l'historique des messages
+- Documentation API intégrée à `/docs`
+
+## API Endpoints
+
+| Méthode | Route | Description |
+|---------|-------|-------------|
+| `POST` | `/api/v1/sessions/start` | Démarrer une session WhatsApp |
+| `GET` | `/api/v1/sessions` | Lister les sessions |
+| `GET` | `/api/v1/sessions/qr` | QR code d'une session |
+| `POST` | `/api/v1/sessions/stop` | Arrêter une session |
+| `POST` | `/api/v1/messages` | Envoyer un message (texte, image, boutons) |
+| `GET` | `/api/v1/messages` | Historique des messages |
+| `GET` | `/api/v1/messages/scheduled` | Messages programmés |
+| `DELETE` | `/api/v1/messages/scheduled/:id` | Annuler une programmation |
+| `POST` | `/api/v1/messages/broadcast` | Diffusion groupée |
+| `POST` | `/api/v1/contacts` | Créer un contact |
+| `GET` | `/api/v1/contacts` | Lister les contacts |
+| `GET` | `/api/v1/contacts/search` | Rechercher un contact |
+| `DELETE` | `/api/v1/contacts/:id` | Supprimer un contact |
+| `POST` | `/api/v1/webhooks` | Créer un webhook |
+| `POST` | `/api/v1/webhooks/:id/test` | Tester un webhook |
+| `GET` | `/api/v1/stats` | Statistiques du tenant |
+| `GET` | `/api/admin/stats` | Statistiques globales (admin) |
+| `GET` | `/api/admin/tenants` | Gestion des tenants (admin) |
+| `GET` | `/api/admin/api-keys` | Gestion des clés API (admin) |
+
+### Boutons interactifs
+
+Ajoutez jusqu'à 3 boutons à vos messages :
+
+```json
+POST /api/v1/messages
+{
+  "to": "22890123456",
+  "text": "Confirmez votre rendez-vous :",
+  "buttons": [
+    { "id": "yes", "text": "Oui" },
+    { "id": "no", "text": "Non" },
+    { "id": "later", "text": "Plus tard" }
+  ]
+}
+```
+
+Les clics sur boutons sont reçus via webhook comme des messages entrants avec `selectedButtonId`.
+
+## Variables d'environnement
+
+| Variable | Description | Défaut |
+|----------|-------------|--------|
+| `PORT` | Port du serveur | `3000` |
+| `HOST` | Hôte | `0.0.0.0` |
+| `ADMIN_KEY` | Clé admin pour l'interface | `admin-secret-key` |
+| `DATABASE_URL` | PostgreSQL (Prisma) | `postgresql://...` |
+| `MONGODB_URI` | MongoDB (sessions Baileys) | `mongodb://localhost:27017` |
+| `REDIS_URL` | Redis (BullMQ) | `redis://localhost:6379` |
+| `CORS_ORIGIN` | Origine CORS | `*` |
+| `RATE_LIMIT_MAX` | Requêtes/min max par clé | `60` |
 
 ## Licence
 

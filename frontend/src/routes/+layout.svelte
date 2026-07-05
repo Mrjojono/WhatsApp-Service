@@ -11,23 +11,29 @@
         getApiKey,
     } from "$lib/api";
     import { onMount } from "svelte";
+    import type { SvelteComponent } from "svelte";
     import {
         LayoutDashboard,
         Smartphone,
         MessageSquare,
         Building2,
-    Key,
-    MessageCircle,
-    LogOut,
-    Settings,
-    PanelLeftClose,
-    PanelLeft,
+        Key,
+        MessageCircle,
+        LogOut,
+        Settings,
+        PanelLeftClose,
+        PanelLeft,
+        Contact,
     } from "lucide-svelte";
+
+    let { children }: { children?: import("svelte").Snippet } = $props();
 
     let keyInput = $state("");
     let checkingKey = $state(false);
     let showHelp = $state(false);
     let sidebarCollapsed = $state(false);
+
+    let isDocs = $derived($page.url.pathname === "/docs");
 
     const nav = [
         { href: "/", label: "Dashboard", icon: LayoutDashboard, shortcut: "1" },
@@ -45,7 +51,8 @@
         },
         { href: "/tenants", label: "Tenants", icon: Building2, shortcut: "4" },
         { href: "/api-keys", label: "Clés API", icon: Key, shortcut: "5" },
-    { href: "/settings", label: "Paramètres", icon: Settings, shortcut: "6" },
+        { href: "/contacts", label: "Contacts", icon: Contact, shortcut: "7" },
+        { href: "/settings", label: "Paramètres", icon: Settings, shortcut: "8" },
     ];
 
     onMount(async () => {
@@ -57,7 +64,7 @@
     });
 
     function handleKeydown(e: KeyboardEvent) {
-        if (!$apiKey) return;
+        if (!$apiKey || isDocs) return;
         if (e.key === "?" && !e.ctrlKey && !e.metaKey) {
             showHelp = true;
             return;
@@ -116,7 +123,7 @@
 
 <div class="flex h-screen">
     <!-- Sidebar -->
-    {#if $apiKey}
+    {#if $apiKey && !isDocs}
         <aside
             class="bg-white border-r border-warm-border flex flex-col shrink-0 transition-all duration-200 {sidebarCollapsed
                 ? 'w-16'
@@ -157,7 +164,7 @@
                             : 'text-warm-muted hover:bg-[#F5F3EE] hover:text-warm-text'}"
                         title={sidebarCollapsed ? item.label : ''}
                     >
-                        <svelte:component this={item.icon} class="w-4 h-4 shrink-0" />
+                        <item.icon class="w-4 h-4 shrink-0" />
                         {#if !sidebarCollapsed}
                             <span class="flex-1 truncate">{item.label}</span>
                             <span class="text-[10px] text-warm-muted/50 font-mono"
@@ -198,8 +205,8 @@
 
     <!-- Main -->
     <div class="flex-1 flex flex-col min-w-0">
-        {#if $apiKey}
-            <!-- Header -->
+            {#if $apiKey && !isDocs}
+                <!-- Header -->
             <header
                 class="h-14 bg-white border-b border-warm-border flex items-center justify-between px-6 shrink-0"
             >
@@ -225,8 +232,8 @@
         {/if}
 
         <!-- Content -->
-        <main class="flex-1 overflow-auto {$apiKey ? 'p-6' : ''}">
-            {#if !$apiKey}
+        <main class="flex-1 overflow-auto {$apiKey || isDocs ? 'p-6' : ''}">
+            {#if !$apiKey && !isDocs}
                 <!-- Login screen -->
                 <div class="h-full flex items-center justify-center bg-cream">
                     <div class="w-full max-w-sm mx-auto p-8">
@@ -265,24 +272,34 @@
                                 disabled={!keyInput.trim() || checkingKey}
                                 class="mt-3 w-full px-4 py-2.5 bg-forest text-white text-sm font-medium rounded-lg hover:bg-sage disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                             >
-                                {checkingKey
-                                    ? "Vérification..."
-                                    : "Se connecter"}
+                            {checkingKey
+                                ? "Vérification..."
+                                : "Se connecter"}
                             </button>
+                            <a
+                                href="/docs"
+                                class="mt-4 block text-center text-xs text-warm-muted hover:text-forest transition-colors"
+                            >
+                                Documentation API &rsaquo;
+                            </a>
                         </div>
                     </div>
                 </div>
-            {:else}
-                <slot />
+            {:else if $apiKey || isDocs}
+                {@render children()}
             {/if}
         </main>
     </div>
 </div>
 
 {#if showHelp}
+    <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
     <div
         class="fixed inset-0 bg-black/30 z-50 flex items-center justify-center"
         onclick={() => (showHelp = false)}
+        onkeydown={(e) => e.key === "Escape" && (showHelp = false)}
+        role="dialog"
+        tabindex="-1"
     >
         <div
             class="bg-white rounded-xl shadow-xl p-6 max-w-sm mx-4 w-full"
@@ -301,7 +318,7 @@
                         >
                     </div>
                 {/each}
-                <div class="border-t border-warm-border my-2" />
+                <div class="border-t border-warm-border my-2"></div>
                 <div class="flex items-center justify-between">
                     <span class="text-warm-text">Aide</span>
                     <kbd

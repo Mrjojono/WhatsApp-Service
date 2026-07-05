@@ -6,10 +6,10 @@ export default {
     extend: {
       colors: {
         cream: "#FDFBF7",
-        forest: "#2D6A4F",
-        sage: "#40916C",
-        moss: "#95D5B2",
-        "moss-light": "#D8F3DC",
+        forest: "#7FBA3E",
+        sage: "#A3D16A",
+        moss: "#C4E392",
+        "moss-light": "#E2F0C8",
         "warm-text": "#1B1B1A",
         "warm-border": "#E8E4D9",
         "warm-muted": "#6B6B68",

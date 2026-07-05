@@ -10,13 +10,9 @@
         getPreferences,
         updatePreference,
     } from "$lib/api";
-    import {
-        Plus,
-        Trash2,
-        RefreshCw,
-        Play,
-    } from "lucide-svelte";
+    import { Plus, Trash2, RefreshCw, Play, HelpCircle } from "lucide-svelte";
     import Skeleton from "$lib/components/Skeleton.svelte";
+    import HelpDrawer from "$lib/components/HelpDrawer.svelte";
 
     let webhooks = $state<any[]>([]);
     let loading = $state(true);
@@ -26,11 +22,12 @@
     let newSecret = $state("");
     let adding = $state(false);
     let testing = $state<string | null>(null);
-    let testResult = $state<string | null>(null);
+    let testResults = $state(new Map<string, string>());
+    let showHelp = $state(false);
 
     onMount(async () => {
         if (!$isAdmin) {
-            addToast("Accès admin requis", "error");
+            addToast("Accès admin requis - redirection vers le dashboard", "error");
             goto("/");
             return;
         }
@@ -92,32 +89,39 @@
 
     async function testWebhook(id: string) {
         testing = id;
-        testResult = null;
+        testResults.set(id, "");
         try {
             const data = await testWebhookApi(id);
-            testResult = data.success ? "Succès" : `Échec HTTP ${data.status}`;
+            testResults.set(id, data.success ? "Succès" : `Échec HTTP ${data.status}`);
         } catch {
-            testResult = "Échec connexion";
+            testResults.set(id, "Échec connexion");
         }
         testing = null;
     }
 </script>
 
 <div class="w-full">
-    <h2 class="text-lg font-semibold text-warm-text mb-1">Paramètres</h2>
-    <p class="text-sm text-warm-muted mb-6">Configuration du service</p>
+    <div class="flex items-center justify-between mb-6">
+        <div>
+            <h2 class="text-lg font-semibold text-warm-text">Paramètres</h2>
+            <p class="text-sm text-warm-muted mt-0.5">Configuration du service</p>
+        </div>
+        <button
+            onclick={() => (showHelp = true)}
+            class="flex items-center gap-1.5 px-3 py-1.5 text-xs text-warm-muted hover:text-warm-text border border-warm-border rounded-lg hover:bg-white transition-colors"
+            title="Aide"
+        >
+            <HelpCircle class="w-3.5 h-3.5" />
+        </button>
+    </div>
 
     {#if loading}
         <div class="space-y-4">
-            <div
-                class="bg-white rounded-xl border border-warm-border p-5 space-y-3"
-            >
+            <div class="bg-white rounded-xl border border-warm-border p-5 space-y-3">
                 <Skeleton width="160px" height="20px" />
                 <Skeleton width="240px" height="14px" />
             </div>
-            <div
-                class="bg-white rounded-xl border border-warm-border p-5 space-y-3"
-            >
+            <div class="bg-white rounded-xl border border-warm-border p-5 space-y-3">
                 <Skeleton width="120px" height="20px" />
                 <Skeleton width="100%" height="60px" />
             </div>
@@ -127,25 +131,18 @@
         <div class="bg-white rounded-xl border border-warm-border p-5 mb-6">
             <div class="flex items-center justify-between">
                 <div>
-                    <h3 class="text-sm font-medium text-warm-text">
-                        Forward des messages entrants
-                    </h3>
+                    <h3 class="text-sm font-medium text-warm-text">Forward des messages entrants</h3>
                     <p class="text-xs text-warm-muted mt-1">
-                        Quand un message WhatsApp est reçu, il est forwardé vers
-                        les webhooks configurés.
+                        Quand un message WhatsApp est reçu, il est forwardé vers les webhooks configurés.
                     </p>
                 </div>
                 <button
-                    title="bouton"
+                    title="Activer/désactiver le forward"
                     onclick={toggleForward}
-                    class="relative w-11 h-6 rounded-full transition-colors {forwardEnabled
-                        ? 'bg-forest'
-                        : 'bg-warm-border'}"
+                    class="relative w-11 h-6 rounded-full transition-colors {forwardEnabled ? 'bg-forest' : 'bg-warm-border'}"
                 >
                     <span
-                        class="absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow-sm transition-transform {forwardEnabled
-                            ? 'translate-x-5'
-                            : ''}"
+                        class="absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow-sm transition-transform {forwardEnabled ? 'translate-x-5' : ''}"
                     ></span>
                 </button>
             </div>
@@ -153,12 +150,8 @@
 
         <!-- Webhooks -->
         <div class="bg-white rounded-xl border border-warm-border">
-            <div
-                class="px-5 py-3 border-b border-warm-border flex items-center justify-between"
-            >
-                <span class="text-sm font-medium text-warm-text"
-                    >Webhooks ({webhooks.length})</span
-                >
+            <div class="px-5 py-3 border-b border-warm-border flex items-center justify-between">
+                <span class="text-sm font-medium text-warm-text">Webhooks ({webhooks.length})</span>
                 <button
                     onclick={() => (showForm = !showForm)}
                     class="flex items-center gap-1 text-xs text-forest hover:text-sage font-medium transition-colors"
@@ -172,11 +165,7 @@
                 <div class="px-5 py-4 border-b border-warm-border bg-[#F5F3EE]">
                     <div class="space-y-3">
                         <div>
-                            <label
-                                for="webhook-url"
-                                class="block text-xs text-warm-muted mb-1"
-                                >URL du webhook</label
-                            >
+                            <label for="webhook-url" class="block text-xs text-warm-muted mb-1">URL du webhook</label>
                             <input
                                 id="webhook-url"
                                 type="url"
@@ -186,11 +175,7 @@
                             />
                         </div>
                         <div>
-                            <label
-                                for="webhook-secret"
-                                class="block text-xs text-warm-muted mb-1"
-                                >Secret HMAC (optionnel, généré si vide)</label
-                            >
+                            <label for="webhook-secret" class="block text-xs text-warm-muted mb-1">Secret HMAC (optionnel, généré si vide)</label>
                             <input
                                 id="webhook-secret"
                                 type="text"
@@ -208,11 +193,7 @@
                                 {adding ? "Ajout..." : "Ajouter"}
                             </button>
                             <button
-                                onclick={() => {
-                                    showForm = false;
-                                    newUrl = "";
-                                    newSecret = "";
-                                }}
+                                onclick={() => { showForm = false; newUrl = ""; newSecret = ""; }}
                                 class="px-4 py-2 text-xs text-warm-muted border border-warm-border rounded-lg hover:bg-white transition-colors"
                             >
                                 Annuler
@@ -224,8 +205,7 @@
 
             {#if webhooks.length === 0 && !showForm}
                 <div class="p-8 text-center text-sm text-warm-muted">
-                    Aucun webhook configuré. Cliquez sur "Ajouter" pour en créer
-                    un.
+                    Aucun webhook configuré. Cliquez sur "Ajouter" pour en créer un.
                 </div>
             {:else}
                 <div class="divide-y divide-warm-border">
@@ -233,18 +213,10 @@
                         <div class="px-5 py-3.5">
                             <div class="flex items-center justify-between mb-1">
                                 <div class="min-w-0 flex-1">
-                                    <p
-                                        class="text-sm font-medium text-warm-text truncate"
-                                    >
-                                        {wh.url}
-                                    </p>
-                                    <p class="text-xs text-warm-muted mt-0.5">
-                                        Événements: {wh.events.join(", ")}
-                                    </p>
+                                    <p class="text-sm font-medium text-warm-text truncate">{wh.url}</p>
+                                    <p class="text-xs text-warm-muted mt-0.5">Événements: {wh.events.join(", ")}</p>
                                 </div>
-                                <div
-                                    class="flex items-center gap-2 shrink-0 ml-3"
-                                >
+                                <div class="flex items-center gap-2 shrink-0 ml-3">
                                     <button
                                         onclick={() => testWebhook(wh.id)}
                                         disabled={testing === wh.id}
@@ -252,9 +224,7 @@
                                         title="Tester"
                                     >
                                         {#if testing === wh.id}
-                                            <RefreshCw
-                                                class="w-4 h-4 animate-spin"
-                                            />
+                                            <RefreshCw class="w-4 h-4 animate-spin" />
                                         {:else}
                                             <Play class="w-4 h-4" />
                                         {/if}
@@ -268,9 +238,9 @@
                                     </button>
                                 </div>
                             </div>
-                            {#if testResult && testing !== wh.id}
-                                <p class="text-xs text-warm-muted mt-1">
-                                    {testResult}
+                            {#if testResults.has(wh.id)}
+                                <p class="text-xs mt-1" class:text-green-600={testResults.get(wh.id) === "Succès"} class:text-warm-muted={testResults.get(wh.id) !== "Succès"}>
+                                    {testResults.get(wh.id)}
                                 </p>
                             {/if}
                         </div>
@@ -279,4 +249,25 @@
             {/if}
         </div>
     {/if}
+
+    <HelpDrawer
+        open={showHelp}
+        title="Aide - Paramètres"
+        steps={[
+            "Activez ou désactivez le forward des messages entrants avec le toggle",
+            "Ajoutez un webhook en cliquant 'Ajouter' et en renseignant l'URL",
+            "Le secret HMAC est optionnel - laissez vide pour génération automatique",
+            "Testez un webhook avec le bouton Play pour vérifier qu'il répond",
+        ]}
+        tips={[
+            "Le forward doit être activé pour que les webhooks reçoivent les messages",
+            "Les webhooks sont appelés pour chaque message entrant (si forward activé)",
+            "Un secret HMAC valide permet de vérifier que les appels viennent bien de ce service",
+            "Les résultats de test sont conservés par webhook individuellement",
+        ]}
+        shortcuts={[
+            { key: "Ctrl+8", label: "Aller aux Paramètres" },
+        ]}
+        onClose={() => (showHelp = false)}
+    />
 </div>
