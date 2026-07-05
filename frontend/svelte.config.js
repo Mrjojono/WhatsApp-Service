@@ -8,6 +8,9 @@ const config = {
       pages: "build",
       assets: "build",
     }),
+    paths: {
+      base: process.env.BASE_PATH || "",
+    },
   },
 }
 
