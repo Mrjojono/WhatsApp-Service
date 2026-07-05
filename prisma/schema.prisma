@@ -1,0 +1,90 @@
+// Prisma schema — Base de donnees PostgreSQL
+// Contient les donnees metier (tenants, API keys, logs, webhooks)
+// Les sessions WhatsApp sont stockees dans MongoDB (voir core/session.store.ts)
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─── Tenant ───────────────────────────────────────────────────────────
+// Represente un client / projet qui utilise le service.
+// Chaque tenant a ses propres API keys, webhooks et logs.
+model Tenant {
+  id        String   @id @default(cuid())
+  name      String   @unique // Nom du projet (ex: "Luxora")
+  status    String   @default("active") // active | suspended
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  apiKeys     ApiKey[]
+  webhooks    Webhook[]
+  messageLogs MessageLog[]
+}
+
+// ─── ApiKey ──────────────────────────────────────────────────────────
+// Cle d'API pour un tenant. Chaque requete doit porter
+// l'en-tete X-API-Key pour etre authentifiee.
+model ApiKey {
+  id        String    @id @default(cuid())
+  keyHash   String    @unique // Hash bcrypt de la cle (on ne stocke jamais la cle en clair)
+  keyPrefix String?   // 8 premiers caracteres pour lookup rapide (indexe)
+  label     String // Nom lisible (ex: "Production", "Dev")
+  tenantId  String
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  lastUsed  DateTime?
+  expiresAt DateTime?
+  active    Boolean   @default(true)
+  createdAt DateTime  @default(now())
+
+  @@index([keyPrefix, active])
+}
+
+// ─── Webhook ─────────────────────────────────────────────────────────
+// URL de callback. Quand un message est recu, delivered ou failed,
+// on POSTe un payload JSON sur cette URL.
+model Webhook {
+  id        String   @id @default(cuid())
+  url       String
+  events    String[] // ["message.received", "message.delivered", "message.failed"]
+  secret    String // Pour signer les payloads (HMAC)
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
+// ─── Preference ──────────────────────────────────────────────────────
+// Système générique de préférences pour les tenants, sessions, etc.
+// Permet de configurer le forwarding, les notifications, etc.
+model Preference {
+  id         String   @id @default(cuid())
+  entityType String   // "tenant" | "session" | "global"
+  entityId   String   // tenantId ou sessionId, ou "__global__"
+  key        String   // "forward.enabled", "forward.retry.max", etc.
+  value      Json     // true / false / { maxRetries: 3 }
+  updatedAt  DateTime @updatedAt
+
+  @@unique([entityType, entityId, key])
+}
+
+// ─── MessageLog ──────────────────────────────────────────────────────
+// Historique des messages envoyes, avec leur statut.
+model MessageLog {
+  id          String    @id @default(cuid())
+  tenantId    String
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  to          String // Numero destinataire (format international, ex: "22890123456")
+  body        String // Contenu du message
+  status      String    @default("pending") // pending | sent | delivered | read | failed
+  type        String    @default("text") // text | image | document | audio
+  externalId  String? // ID retourne par WhatsApp
+  errorMsg    String? // Message d'erreur si failed
+  sentAt      DateTime?
+  deliveredAt DateTime?
+  createdAt   DateTime  @default(now())
+}

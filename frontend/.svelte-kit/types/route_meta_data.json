@@ -1,0 +1,21 @@
+{
+	"/": [
+		"src/routes/+layout.ts",
+		"src/routes/+layout.ts"
+	],
+	"/api-keys": [
+		"src/routes/+layout.ts"
+	],
+	"/messages": [
+		"src/routes/+layout.ts"
+	],
+	"/sessions": [
+		"src/routes/+layout.ts"
+	],
+	"/settings": [
+		"src/routes/+layout.ts"
+	],
+	"/tenants": [
+		"src/routes/+layout.ts"
+	]
+}
