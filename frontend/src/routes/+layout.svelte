@@ -33,10 +33,12 @@
     let showHelp = $state(false);
     let sidebarCollapsed = $state(false);
 
-    let isDocs = $derived($page.url.pathname === "/docs");
+    let isPublic = $derived(
+        $page.url.pathname === "/" || $page.url.pathname === "/docs"
+    );
 
     const nav = [
-        { href: "/", label: "Dashboard", icon: LayoutDashboard, shortcut: "1" },
+        { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, shortcut: "1" },
         {
             href: "/sessions",
             label: "Sessions",
@@ -55,6 +57,12 @@
         { href: "/settings", label: "Paramètres", icon: Settings, shortcut: "8" },
     ];
 
+    $effect(() => {
+        if ($apiKey && $page.url.pathname === "/") {
+            goto("/dashboard");
+        }
+    });
+
     onMount(async () => {
         const savedKey = getApiKey();
         if (savedKey) {
@@ -64,7 +72,7 @@
     });
 
     function handleKeydown(e: KeyboardEvent) {
-        if (!$apiKey || isDocs) return;
+        if (!$apiKey || isPublic) return;
         if (e.key === "?" && !e.ctrlKey && !e.metaKey) {
             showHelp = true;
             return;
@@ -123,7 +131,7 @@
 
 <div class="flex h-screen">
     <!-- Sidebar -->
-    {#if $apiKey && !isDocs}
+    {#if $apiKey && !isPublic}
         <aside
             class="bg-white border-r border-warm-border flex flex-col shrink-0 transition-all duration-200 {sidebarCollapsed
                 ? 'w-16'
@@ -205,13 +213,13 @@
 
     <!-- Main -->
     <div class="flex-1 flex flex-col min-w-0">
-            {#if $apiKey && !isDocs}
+    {#if $apiKey && !isPublic}
                 <!-- Header -->
             <header
                 class="h-14 bg-white border-b border-warm-border flex items-center justify-between px-6 shrink-0"
             >
                 <p class="text-sm text-warm-muted">
-                    {$page.url.pathname === "/"
+                    {$page.url.pathname === "/dashboard"
                         ? "Dashboard"
                         : $page.url.pathname.slice(1).replace("/", " > ")}
                 </p>
@@ -232,8 +240,8 @@
         {/if}
 
         <!-- Content -->
-        <main class="flex-1 overflow-auto {$apiKey || isDocs ? 'p-6' : ''}">
-            {#if !$apiKey && !isDocs}
+        <main class="flex-1 overflow-auto {$apiKey || isPublic ? 'p-6' : ''}">
+            {#if !$apiKey && !isPublic}
                 <!-- Login screen -->
                 <div class="h-full flex items-center justify-center bg-cream">
                     <div class="w-full max-w-sm mx-auto p-8">
@@ -285,7 +293,7 @@
                         </div>
                     </div>
                 </div>
-            {:else if $apiKey || isDocs}
+            {:else if $apiKey || isPublic}
                 {@render children()}
             {/if}
         </main>

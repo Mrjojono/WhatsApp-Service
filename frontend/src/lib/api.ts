@@ -110,12 +110,22 @@ export function getSessionQR(sessionId: string) {
   }>("GET", `/api/v1/sessions/qr?sessionId=${encodeURIComponent(sessionId)}`)
 }
 
+export interface ButtonDef {
+  id?: string
+  text: string
+  type?: string
+  url?: string
+  phoneNumber?: string
+  copyCode?: string
+  sections?: Array<{ title?: string; rows: Array<{ id: string; title: string; description?: string }> }>
+}
+
 // ─── Messages ─────────────────────────────────────────────────────
-export function sendMessage(to: string, text: string, type?: string, mediaUrl?: string, sessionId?: string, buttons?: { id: string; text: string }[]) {
+export function sendMessage(to: string, text: string, type?: string, mediaUrl?: string, sessionId?: string, buttons?: ButtonDef[], footer?: string) {
   return request<{ success: boolean; messageId: string; status: string }>(
     "POST",
     "/api/v1/messages",
-    { to, text, type, mediaUrl, sessionId, buttons },
+    { to, text, type, mediaUrl, sessionId, buttons, footer },
   )
 }
 
@@ -131,19 +141,19 @@ export function listIncomingMessages(page = 1, limit = 50) {
   return listMessages(page, limit, "incoming")
 }
 
-export function sendScheduledMessage(to: string, text: string, scheduledAt: string, type?: string, mediaUrl?: string, sessionId?: string, buttons?: { id: string; text: string }[]) {
+export function sendScheduledMessage(to: string, text: string, scheduledAt: string, type?: string, mediaUrl?: string, sessionId?: string, buttons?: ButtonDef[], footer?: string) {
   return request<{ success: boolean; messageId: string; status: string }>(
     "POST",
     "/api/v1/messages",
-    { to, text, type, mediaUrl, sessionId, scheduledAt, buttons },
+    { to, text, type, mediaUrl, sessionId, scheduledAt, buttons, footer },
   )
 }
 
-export function broadcastMessage(to: string[], text: string, scheduledAt?: string, type?: string, mediaUrl?: string, sessionId?: string, buttons?: { id: string; text: string }[]) {
+export function broadcastMessage(to: string[], text: string, scheduledAt?: string, type?: string, mediaUrl?: string, sessionId?: string, buttons?: ButtonDef[], footer?: string) {
   return request<{ success: boolean; broadcastId: string; total: number; status: string }>(
     "POST",
     "/api/v1/messages/broadcast",
-    { to, text, type, mediaUrl, sessionId, scheduledAt, buttons },
+    { to, text, type, mediaUrl, sessionId, scheduledAt, buttons, footer },
   )
 }
 

@@ -14,7 +14,7 @@ import qrcode from "qrcode"
 
 import { updateQR, expireSession, deleteSessionFiles, SessionModel, useMongoDBAuthState } from "./session.store.js"
 
-const logger = pino({ name: "baileys", level: "warn" })
+const logger = pino({ name: "baileys", level: "info" })
 
 export type SessionStatus =
   | "connecting"
@@ -258,71 +258,74 @@ class ConnectionManager {
     const buttons = raw.buttons
     if (Array.isArray(buttons) && buttons.length > 0) {
       const textContent = (raw.text as string) || ""
+      const footerText = (raw.footer as string) || ""
       logger.info(
         { sessionId, to, buttonCount: buttons.length, text: textContent.slice(0, 50) },
         "Envoi d'un message interactif avec boutons",
       )
 
+      // Phase 3: Parser les définitions de boutons enrichies
+      interface ParsedButton {
+        type: string
+        name: string
+        buttonParamsJson: string
+      }
+
+      function parseButton(b: any): ParsedButton {
+        const bt = String(b.text ?? "")
+        switch (b.type) {
+          case "cta_url":
+            return {
+              type: "cta_url",
+              name: "cta_url",
+              buttonParamsJson: JSON.stringify({ display_text: bt, url: String(b.url ?? "") }),
+            }
+          case "cta_call":
+            return {
+              type: "cta_call",
+              name: "cta_call",
+              buttonParamsJson: JSON.stringify({ display_text: bt, phone_number: String(b.phoneNumber ?? "") }),
+            }
+          case "cta_copy":
+            return {
+              type: "cta_copy",
+              name: "cta_copy",
+              buttonParamsJson: JSON.stringify({ display_text: bt, copy_code: String(b.copyCode ?? "") }),
+            }
+          case "single_select":
+            return {
+              type: "single_select",
+              name: "single_select",
+              buttonParamsJson: JSON.stringify({ title: bt, sections: b.sections ?? [] }),
+            }
+          default:
+            return {
+              type: "quick_reply",
+              name: "quick_reply",
+              buttonParamsJson: JSON.stringify({ display_text: bt, id: String(b.id ?? bt) }),
+            }
+        }
+      }
+
+      const parsedButtons = buttons.map(parseButton)
+
       try {
         const userJid = record.sock.user?.id || jid
-        const privacyTs = String(
-          Math.floor(Date.now() / 1000) - 77980457,
-        )
 
-        // Construire le message interactif protobuf
-        const interactiveMsg = proto.Message.InteractiveMessage.create({
-          header: proto.Message.InteractiveMessage.Header.create({
-            title: "📱",
-            hasMediaAttachment: false,
-          }),
-          body: proto.Message.InteractiveMessage.Body.create({
-            text: textContent,
-          }),
-          footer: proto.Message.InteractiveMessage.Footer.create({
-            text: "WhatsApp Service",
-          }),
-          nativeFlowMessage:
-            proto.Message.InteractiveMessage.NativeFlowMessage.create({
-              messageParamsJson: "{}",
-              messageVersion: 1,
-              buttons: buttons.map((b: any) =>
-                proto.Message.InteractiveMessage.NativeFlowMessage.NativeFlowButton.create(
-                  {
-                    name: "quick_reply",
-                    buttonParamsJson: JSON.stringify({
-                      display_text: String(b.text ?? ""),
-                      id: String(b.id ?? ""),
-                    }),
-                  },
-                ),
-              ),
-            }),
-        })
-
-        // Envelopper dans generateWAMessageFromContent
-        const waMessage = generateWAMessageFromContent(
-          jid,
-          { interactiveMessage: interactiveMsg },
-          { userJid },
-        )
-
-        // Noeuds relais requis par WhatsApp pour les messages interactifs
+        // Phase 2: Noeuds relais avec privacy_mode_ts = "0"
         const bizNode: any = {
           tag: "biz",
           attrs: {
             actual_actors: "2",
             host_storage: "2",
-            privacy_mode_ts: privacyTs,
+            privacy_mode_ts: "0",
           },
           content: [
             {
               tag: "interactive",
               attrs: { type: "native_flow", v: "1" },
               content: [
-                {
-                  tag: "native_flow",
-                  attrs: { v: "9", name: "mixed" },
-                },
+                { tag: "native_flow", attrs: { v: "9", name: "mixed" } },
               ],
             },
             {
@@ -332,10 +335,38 @@ class ConnectionManager {
           ],
         }
         const botNode: any = { tag: "bot", attrs: { biz_bot: "1" } }
+        const additionalNodes: any[] = isJidGroup(jid) ? [bizNode] : [botNode, bizNode]
 
-        const additionalNodes: any[] = isJidGroup(jid)
-          ? [bizNode]
-          : [botNode, bizNode]
+        // Phase 2: Construire le message interactif protobuf (header fixé)
+        const interactiveMsg = proto.Message.InteractiveMessage.create({
+          header: proto.Message.InteractiveMessage.Header.create({
+            title: "",
+            hasMediaAttachment: false,
+          }),
+          body: proto.Message.InteractiveMessage.Body.create({
+            text: textContent,
+          }),
+          footer: proto.Message.InteractiveMessage.Footer.create({
+            text: footerText || "WhatsApp Service",
+          }),
+          nativeFlowMessage:
+            proto.Message.InteractiveMessage.NativeFlowMessage.create({
+              messageParamsJson: "{}",
+              messageVersion: 1,
+              buttons: parsedButtons.map((b) =>
+                proto.Message.InteractiveMessage.NativeFlowMessage.NativeFlowButton.create({
+                  name: b.name,
+                  buttonParamsJson: b.buttonParamsJson,
+                }),
+              ),
+            }),
+        })
+
+        const waMessage = generateWAMessageFromContent(
+          jid,
+          { interactiveMessage: interactiveMsg },
+          { userJid },
+        )
 
         await record.sock.relayMessage(jid, waMessage.message!, {
           messageId: waMessage.key.id!,
@@ -348,11 +379,62 @@ class ConnectionManager {
         )
         return waMessage.key.id ?? undefined
       } catch (err: any) {
+        // Phase 1: Log complet de l'erreur
+        console.error("❌ INTERACTIVE MESSAGE ERROR:", err)
         logger.error(
-          { error: err.message, stack: err.stack },
-          "Echec envoi message interactif, fallback vers texte simple",
+          { error: err.message, stack: err.stack, messageText: textContent.slice(0, 100), buttonCount: buttons.length },
+          "Echec envoi message interactif",
         )
-        // Fallback: envoyer comme texte simple
+
+        // Phase 4: Fallback vers le format legacy buttonsMessage
+        try {
+          const quickReplyButtons = parsedButtons.filter((b) => b.type === "quick_reply")
+          if (quickReplyButtons.length > 0) {
+            const legacyMsg = {
+              buttonsMessage: proto.Message.ButtonsMessage.create({
+                contentText: textContent,
+                footerText: footerText || "WhatsApp Service",
+                headerType: proto.Message.ButtonsMessage.HeaderType.EMPTY,
+                buttons: quickReplyButtons.map((b, i) => {
+                  const params = JSON.parse(b.buttonParamsJson) as Record<string, string>
+                  return proto.Message.ButtonsMessage.Button.create({
+                    buttonId: params.id || `btn_${i}`,
+                    buttonText: proto.Message.ButtonsMessage.Button.ButtonText.create({
+                      displayText: params.display_text || params.id || `Option ${i + 1}`,
+                    }),
+                    type: proto.Message.ButtonsMessage.Button.Type.RESPONSE,
+                  })
+                }),
+              }),
+            }
+
+            const legacyWAMsg = generateWAMessageFromContent(jid, legacyMsg, {
+              userJid: record.sock.user?.id || jid,
+            })
+
+            await record.sock.relayMessage(jid, legacyWAMsg.message!, {
+              messageId: legacyWAMsg.key.id!,
+            })
+
+            logger.info(
+              { messageId: legacyWAMsg.key.id },
+              "Message legacy buttonsMessage envoye (fallback)",
+            )
+            return legacyWAMsg.key.id ?? undefined
+          }
+        } catch (legacyErr: any) {
+          console.error("❌ LEGACY BUTTONS FALLBACK ERROR:", legacyErr)
+          logger.error(
+            { error: legacyErr.message },
+            "Echec fallback buttonsMessage",
+          )
+        }
+
+        // Fallback final: texte simple
+        logger.warn(
+          { textLength: textContent.length },
+          "Fallback vers texte simple",
+        )
         const result = await record.sock.sendMessage(jid, {
           text: textContent,
         })

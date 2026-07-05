@@ -87,7 +87,7 @@ export async function buildServer() {
         await app.register(fastifyStatic, {
             root: BUILD_DIR,
             prefix: "/",
-            wildcard: false,
+            wildcard: true,
             setHeaders(res, filePath) {
                 if (filePath.includes("/_app/")) {
                     res.setHeader(
@@ -98,14 +98,20 @@ export async function buildServer() {
             },
         });
 
-        // SPA fallback : toute route non-API → index.html
-        app.setNotFoundHandler(async (_request, reply) => {
-            if (_request.url.startsWith("/api/")) {
+        // Clean URLs : /dashboard → dashboard.html, /docs → docs.html, etc.
+        app.setNotFoundHandler(async (request, reply) => {
+            if (request.url.startsWith("/api/")) {
                 return reply
                     .status(404)
                     .send({ error: "Route API introuvable" });
             }
-            return reply.sendFile("index.html");
+            const urlPath = new URL(request.url, "http://localhost").pathname;
+            const htmlPath = urlPath === "/" ? "index.html" : `${urlPath.slice(1)}.html`;
+            try {
+                return await reply.sendFile(htmlPath);
+            } catch {
+                return reply.sendFile("404.html");
+            }
         });
     }
 

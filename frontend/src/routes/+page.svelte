@@ -1,140 +1,125 @@
 <script lang="ts">
-    import { onMount } from "svelte";
-    import { getStats, getMyStats, listSessions, health } from "$lib/api";
-    import { isAdmin, addToast } from "$lib/stores";
-    import { Smartphone, MessageSquare, Clock, Building2, HelpCircle } from "lucide-svelte";
-    import StatCard from "$lib/components/StatCard.svelte";
-    import Skeleton from "$lib/components/Skeleton.svelte";
-    import HelpDrawer from "$lib/components/HelpDrawer.svelte";
-
-    let stats = $state({ tenants: 0, messages: 0, activeSessions: 0 });
-    let sessionsList = $state<any[]>([]);
-    let loading = $state(true);
-    let uptime = $state(0);
-    let showHelp = $state(false);
-
-    onMount(() => refresh());
-
-    async function refresh() {
-        loading = true;
-        try {
-            const [h, sess] = await Promise.all([health(), listSessions()]);
-            uptime = h.uptime;
-            sessionsList = sess.sessions;
-
-            if ($isAdmin) {
-                const s = await getStats();
-                stats = { ...s, tenants: s.tenants };
-            } else {
-                const s = await getMyStats();
-                stats = {
-                    tenants: 0,
-                    messages: s.messages,
-                    activeSessions: s.activeSessions,
-                };
-            }
-        } catch (e: any) {
-            addToast(e.message, "error");
-        }
-        loading = false;
-    }
-
-    function formatUptime(seconds: number) {
-        const h = Math.floor(seconds / 3600);
-        const m = Math.floor((seconds % 3600) / 60);
-        const s = Math.floor(seconds % 60);
-        return `${h}h ${m}m ${s}s`;
-    }
+    import { MessageCircle, ArrowRight, Globe, BookOpen, Smartphone, Webhook, Calendar, Users, Route } from "lucide-svelte";
 </script>
 
-<div class="w-full">
-    <div class="flex items-center justify-between mb-6">
-        <div>
-            <h2 class="text-lg font-semibold text-warm-text">Dashboard</h2>
-            <p class="text-sm text-warm-muted mt-0.5">Aperçu du service WhatsApp</p>
-        </div>
-        <button
-            onclick={() => (showHelp = true)}
-            class="flex items-center gap-1.5 px-3 py-1.5 text-xs text-warm-muted hover:text-warm-text border border-warm-border rounded-lg hover:bg-white transition-colors"
-            title="Aide"
-        >
-            <HelpCircle class="w-3.5 h-3.5" />
-        </button>
-    </div>
+<svelte:head>
+    <title>WhatsApp Service — API Multi-Tenant</title>
+    <meta name="description" content="Gérez des sessions WhatsApp multiples avec une API REST simple et des webhooks en temps réel." />
+</svelte:head>
 
-    {#if loading}
-        <div class="grid grid-cols-4 gap-4 mb-8">
-            {#each { length: 4 } as _}
-                <div class="bg-white rounded-xl border border-warm-border p-5 space-y-3">
-                    <Skeleton width="80px" height="16px" />
-                    <Skeleton width="60px" height="32px" />
-                    <Skeleton width="50px" height="14px" />
-                </div>
-            {/each}
+<div class="min-h-screen bg-cream">
+    <!-- Nav -->
+    <header class="sticky top-0 z-40 bg-cream/80 backdrop-blur-sm border-b border-warm-border">
+        <div class="max-w-6xl mx-auto px-6 h-14 flex items-center justify-between">
+            <a href="/" class="flex items-center gap-2 text-warm-text font-semibold text-sm">
+                <MessageCircle class="w-5 h-5 text-forest" />
+                WhatsApp Service
+            </a>
+            <nav class="flex items-center gap-6 text-sm">
+                <a href="/docs" class="text-warm-muted hover:text-warm-text transition-colors">Documentation</a>
+                <a href="https://github.com" class="text-warm-muted hover:text-warm-text transition-colors flex items-center gap-1">
+                    <Globe class="w-4 h-4" /> GitHub
+                </a>
+                <a href="/dashboard" class="px-4 py-1.5 bg-forest text-white text-sm font-medium rounded-lg hover:opacity-90 transition-opacity">
+                    Dashboard
+                </a>
+            </nav>
         </div>
-    {:else}
-        <div class="grid gap-4 mb-8 {$isAdmin ? 'grid-cols-4' : 'grid-cols-3'}">
-            {#if $isAdmin}
-                <StatCard icon={Building2} label="Tenants" value={stats.tenants} sub="enregistrés" />
-            {/if}
-            <StatCard icon={Smartphone} label="Sessions" value={stats.activeSessions} sub="actives" />
-            <StatCard icon={MessageSquare} label="Messages" value={stats.messages} sub="envoyés" />
-            <StatCard icon={Clock} label="Uptime" value={formatUptime(uptime)} sub="en ligne" />
-        </div>
+    </header>
 
-        {#if sessionsList.length > 0}
-            <div class="mt-8">
-                <h3 class="text-sm font-medium text-warm-text mb-3">Sessions récentes</h3>
-                <div class="space-y-2">
-                    {#each sessionsList as s}
-                        <div class="bg-white rounded-lg border border-warm-border px-4 py-3 flex items-center justify-between">
-                            <div>
-                                <p class="text-sm font-medium text-warm-text">{s.sessionId}</p>
-                                <p class="text-xs text-warm-muted">Tenant: {s.tenantId || "-"}</p>
-                            </div>
-                            <span
-                                class="text-xs px-2 py-1 rounded-full font-medium"
-                                class:bg-green-100={s.status === "connected"}
-                                class:text-green-800={s.status === "connected"}
-                                class:bg-yellow-100={s.status === "connecting"}
-                                class:text-yellow-800={s.status === "connecting"}
-                            >
-                                {s.status}
-                            </span>
+    <main>
+        <!-- Hero -->
+        <section class="max-w-4xl mx-auto px-6 pt-24 pb-20 text-center">
+            <h1 class="text-4xl sm:text-5xl font-bold text-warm-text leading-tight text-balance">
+                WhatsApp Multi-Tenant<br />
+                <span class="text-forest">API</span>
+            </h1>
+            <p class="mt-5 text-base sm:text-lg text-warm-muted max-w-2xl mx-auto leading-relaxed text-balance">
+                Gérez des sessions WhatsApp multiples avec une API REST simple.
+                Webhooks en temps réel, messages programmés, fichiers multimédia.
+            </p>
+            <div class="mt-8 flex items-center justify-center gap-4">
+                <a href="/dashboard" class="px-6 py-2.5 bg-forest text-white text-sm font-medium rounded-lg hover:opacity-90 transition-opacity flex items-center gap-2">
+                    Accéder au Dashboard <ArrowRight class="w-4 h-4" />
+                </a>
+                <a href="/docs" class="px-6 py-2.5 border border-warm-border text-warm-text text-sm font-medium rounded-lg hover:bg-white transition-colors">
+                    Documentation API
+                </a>
+            </div>
+        </section>
+
+        <!-- Features -->
+        <section class="max-w-6xl mx-auto px-6 pb-20">
+            <h2 class="text-2xl font-semibold text-warm-text text-center mb-10">Pourquoi WhatsApp Service ?</h2>
+            <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                {#each [
+                    { icon: Smartphone, title: "Multi-Tenant", desc: "Sessions WhatsApp isolées par tenant. Chaque équipe ou client a son propre environnement." },
+                    { icon: Route, title: "API RESTful", desc: "Envoi et réception de messages via une API REST simple. Intégration rapide dans vos applications." },
+                    { icon: Webhook, title: "Webhooks Temps Réel", desc: "Recevez les événements WhatsApp en direct sur votre serveur via des webhooks configurables." },
+                    { icon: Calendar, title: "Messages Programmés", desc: "Planifiez l'envoi de messages à une date ultérieure avec BullMQ." },
+                    { icon: Users, title: "Contacts & Groupes", desc: "Gérez un carnet d'adresses et envoyez des messages à des groupes WhatsApp." },
+                    { icon: MessageCircle, title: "Fichiers Multimédia", desc: "Envoyez des images, documents et pièces jointes avec vos messages." },
+                ] as feat}
+                    <div class="bg-white rounded-xl border border-warm-border p-6 hover:shadow-sm transition-shadow">
+                        <feat.icon class="w-8 h-8 text-forest mb-4" />
+                        <h3 class="text-sm font-semibold text-warm-text">{feat.title}</h3>
+                        <p class="text-sm text-warm-muted mt-1.5 leading-relaxed">{feat.desc}</p>
+                    </div>
+                {/each}
+            </div>
+        </section>
+
+        <!-- How it works -->
+        <section class="max-w-4xl mx-auto px-6 pb-20">
+            <h2 class="text-2xl font-semibold text-warm-text text-center mb-10">Comment ça marche</h2>
+            <div class="grid sm:grid-cols-3 gap-8">
+                {#each [
+                    { step: "01", title: "Créez une session", desc: "Scannez le QR code avec WhatsApp pour connecter votre numéro." },
+                    { step: "02", title: "Utilisez l'API REST", desc: "Envoyez et recevez des messages via des appels HTTP simples." },
+                    { step: "03", title: "Intégrez les webhooks", desc: "Recevez les événements en temps réel sur votre serveur." },
+                ] as item}
+                    <div class="text-center">
+                        <div class="w-10 h-10 rounded-full bg-moss-light text-forest text-sm font-bold flex items-center justify-center mx-auto mb-4">
+                            {item.step}
                         </div>
-                    {/each}
-                </div>
+                        <h3 class="text-sm font-semibold text-warm-text">{item.title}</h3>
+                        <p class="text-sm text-warm-muted mt-1.5 leading-relaxed">{item.desc}</p>
+                    </div>
+                {/each}
             </div>
-        {:else}
-            <div class="bg-white rounded-xl border border-warm-border p-8 text-center">
-                <p class="text-sm text-warm-muted mb-2">Aucune session pour l'instant</p>
-                <a href="/sessions" class="text-xs text-forest hover:text-sage font-medium underline underline-offset-2">Créer une session →</a>
-            </div>
-        {/if}
-    {/if}
+        </section>
 
-    <HelpDrawer
-        open={showHelp}
-        title="Aide - Dashboard"
-        steps={[
-            "Consultez les statistiques du service en haut (tenants, sessions, messages, uptime)",
-            "La section 'Sessions récentes' montre les connexions actives",
-            "Utilisez le menu latéral (Ctrl+1 à Ctrl+8) pour naviguer entre les pages",
-        ]}
-        tips={[
-            "Le nombre de sessions actives inclut toutes les connexions WhatsApp en cours",
-            "Si vous êtes admin, vous voyez les stats globales. Sinon, vous voyez vos stats personnelles.",
-            "Appuyez sur '?' pour voir tous les raccourcis clavier.",
-        ]}
-        shortcuts={[
-            { key: "Ctrl+1", label: "Dashboard" },
-            { key: "Ctrl+2", label: "Sessions" },
-            { key: "Ctrl+3", label: "Messages" },
-            { key: "Ctrl+4", label: "Tenants" },
-            { key: "Ctrl+5", label: "Clés API" },
-            { key: "Ctrl+7", label: "Contacts" },
-            { key: "Ctrl+8", label: "Paramètres" },
-        ]}
-        onClose={() => (showHelp = false)}
-    />
+        <!-- Quick Start -->
+        <section class="max-w-4xl mx-auto px-6 pb-20">
+            <h2 class="text-2xl font-semibold text-warm-text text-center mb-6">Démarrage Rapide</h2>
+            <div class="bg-[#1B1B1A] rounded-xl p-5 overflow-x-auto">
+                <pre class="text-sm font-mono text-green-400 leading-relaxed"><span class="text-warm-muted"># Envoyer un message WhatsApp</span>
+curl -X POST https://api.exemple.com/api/v1/messages \
+  -H "X-API-Key: sk_votre_cle_api" \
+  -H "Content-Type: application/json" \
+  -d '&#123;
+    "to": "22890123456",
+    "text": "Bonjour depuis l'API !"
+  &#125;'</pre>
+            </div>
+            <p class="text-sm text-warm-muted text-center mt-4">
+                <a href="/docs" class="text-forest hover:underline font-medium">Consultez la documentation complète →</a>
+            </p>
+        </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="border-t border-warm-border py-8 text-center text-sm text-warm-muted">
+        <div class="max-w-6xl mx-auto px-6 flex items-center justify-between">
+            <p>WhatsApp Service &copy; 2026</p>
+            <div class="flex items-center gap-4">
+                <a href="/docs" class="hover:text-forest transition-colors flex items-center gap-1">
+                    <BookOpen class="w-4 h-4" /> Docs
+                </a>
+                <a href="https://github.com" class="hover:text-forest transition-colors flex items-center gap-1">
+                    <Globe class="w-4 h-4" /> GitHub
+                </a>
+            </div>
+        </div>
+    </footer>
 </div>

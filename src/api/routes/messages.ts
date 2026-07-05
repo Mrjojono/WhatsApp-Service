@@ -28,19 +28,37 @@ async function findSession(
     ).lean();
 }
 
+interface ButtonDef {
+    id?: string;
+    text: string;
+    type?: string;
+    url?: string;
+    phoneNumber?: string;
+    copyCode?: string;
+    sections?: Array<{
+        title?: string;
+        rows: Array<{ id: string; title: string; description?: string }>;
+    }>;
+}
+
 function buildMessageContent(
     text: string,
     type?: string,
     mediaUrl?: string,
-    buttons?: { id: string; text: string }[],
+    buttons?: ButtonDef[],
+    footer?: string,
 ): AnyMessageContent {
     if (type === "image" && mediaUrl) {
-        return { image: { url: mediaUrl }, caption: text };
+        return {
+            image: { url: mediaUrl },
+            caption: text,
+            footer,
+        } as unknown as AnyMessageContent;
     }
     if (buttons && buttons.length > 0) {
-        return { text, buttons } as unknown as AnyMessageContent;
+        return { text, buttons, footer } as unknown as AnyMessageContent;
     }
-    return { text };
+    return { text, footer } as unknown as AnyMessageContent;
 }
 
 async function enqueueMessage(
@@ -81,7 +99,8 @@ export default async function messageRoutes(app: FastifyInstance) {
             mediaUrl?: string;
             sessionId?: string;
             scheduledAt?: string;
-            buttons?: { id: string; text: string }[];
+            footer?: string;
+            buttons?: ButtonDef[];
         };
     }>("/api/v1/messages", async (request, reply) => {
         const {
@@ -91,6 +110,7 @@ export default async function messageRoutes(app: FastifyInstance) {
             mediaUrl,
             sessionId: reqSessionId,
             scheduledAt,
+            footer,
             buttons,
         } = request.body;
         const tenantId = request.tenantId!;
@@ -103,7 +123,11 @@ export default async function messageRoutes(app: FastifyInstance) {
         }
 
         const phone = to.replace(/[^0-9]/g, "");
-        const session = await findSession(tenantId, isAdmin ?? false, reqSessionId);
+        const session = await findSession(
+            tenantId,
+            isAdmin ?? false,
+            reqSessionId,
+        );
         if (!session) {
             let message = "Aucune session WhatsApp connectee.";
             if (reqSessionId)
@@ -111,7 +135,13 @@ export default async function messageRoutes(app: FastifyInstance) {
             return reply.status(503).send({ error: message });
         }
 
-        const content = buildMessageContent(text, type, mediaUrl, buttons);
+        const content = buildMessageContent(
+            text,
+            type,
+            mediaUrl,
+            buttons,
+            footer,
+        );
         const logTenantId = tenantId || session.tenantId;
         if (!logTenantId) {
             return reply.status(500).send({
@@ -119,14 +149,19 @@ export default async function messageRoutes(app: FastifyInstance) {
             });
         }
 
-        const isScheduled = !!(scheduledAt && new Date(scheduledAt).getTime() > Date.now());
+        const isScheduled = !!(
+            scheduledAt && new Date(scheduledAt).getTime() > Date.now()
+        );
         const log = await prisma.messageLog.create({
             data: {
                 tenantId: logTenantId,
                 to: phone,
                 body: text,
                 status: isScheduled ? "scheduled" : "pending",
-                type: buttons && buttons.length > 0 ? "interactive" : type || "text",
+                type:
+                    buttons && buttons.length > 0
+                        ? "interactive"
+                        : type || "text",
                 scheduledAt: isScheduled ? new Date(scheduledAt!) : null,
             },
         });
@@ -156,7 +191,8 @@ export default async function messageRoutes(app: FastifyInstance) {
             mediaUrl?: string;
             sessionId?: string;
             scheduledAt?: string;
-            buttons?: { id: string; text: string }[];
+            footer?: string;
+            buttons?: ButtonDef[];
         };
     }>("/api/v1/messages/broadcast", async (request, reply) => {
         const {
@@ -166,6 +202,7 @@ export default async function messageRoutes(app: FastifyInstance) {
             mediaUrl,
             sessionId: reqSessionId,
             scheduledAt,
+            footer,
             buttons,
         } = request.body;
         const tenantId = request.tenantId!;
@@ -177,7 +214,11 @@ export default async function messageRoutes(app: FastifyInstance) {
             });
         }
 
-        const session = await findSession(tenantId, isAdmin ?? false, reqSessionId);
+        const session = await findSession(
+            tenantId,
+            isAdmin ?? false,
+            reqSessionId,
+        );
         if (!session) {
             let message = "Aucune session WhatsApp connectee.";
             if (reqSessionId)
@@ -185,7 +226,13 @@ export default async function messageRoutes(app: FastifyInstance) {
             return reply.status(503).send({ error: message });
         }
 
-        const content = buildMessageContent(text, type, mediaUrl, buttons);
+        const content = buildMessageContent(
+            text,
+            type,
+            mediaUrl,
+            buttons,
+            footer,
+        );
         const logTenantId = tenantId || session.tenantId;
         if (!logTenantId) {
             return reply.status(500).send({
@@ -194,7 +241,9 @@ export default async function messageRoutes(app: FastifyInstance) {
         }
 
         const broadcastId = crypto.randomUUID();
-        const isScheduled = !!(scheduledAt && new Date(scheduledAt).getTime() > Date.now());
+        const isScheduled = !!(
+            scheduledAt && new Date(scheduledAt).getTime() > Date.now()
+        );
         const defaultStatus = isScheduled ? "scheduled" : "pending";
 
         const logs = await Promise.all(
@@ -206,7 +255,10 @@ export default async function messageRoutes(app: FastifyInstance) {
                         to: phone,
                         body: text,
                         status: defaultStatus,
-                        type: buttons && buttons.length > 0 ? "interactive" : type || "text",
+                        type:
+                            buttons && buttons.length > 0
+                                ? "interactive"
+                                : type || "text",
                         broadcastId,
                         scheduledAt: isScheduled
                             ? new Date(scheduledAt!)

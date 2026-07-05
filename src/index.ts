@@ -24,6 +24,21 @@ const PORT = Number(process.env.PORT) || 3000;
 const MONGODB_URI =
     process.env.MONGODB_URI || "mongodb://localhost:27017/whatsapp";
 
+// Phase 5: Filtrer le bruit libsignal (Closing session, etc.)
+const origInfo = console.info.bind(console)
+const origWarn = console.warn.bind(console)
+console.info = (...args: any[]) => {
+    if (args.some((a: any) => typeof a === "string" && a.includes("Closing session"))) return
+    if (args.some((a: any) => typeof a === "string" && a.includes("Session already closed"))) return
+    if (args.some((a: any) => typeof a === "string" && a.includes("Opening session"))) return
+    if (args.some((a: any) => typeof a === "string" && a.includes("Session already open"))) return
+    origInfo(...args)
+}
+console.warn = (...args: any[]) => {
+    if (args.some((a: any) => typeof a === "string" && a.includes("Session already closed"))) return
+    origWarn(...args)
+}
+
 async function main() {
     console.log("╔══════════════════════════════════════════════╗");
     console.log("║     WhatsApp Service — Demarrage...          ║");
