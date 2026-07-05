@@ -34,8 +34,9 @@
     let sidebarCollapsed = $state(false);
 
     let isPublic = $derived(
-        $page.url.pathname === "/" || $page.url.pathname === "/docs"
+        $page.route.id === "/" || $page.route.id === "/docs"
     );
+    let isDashboard = $derived($page.route.id === "/dashboard");
 
     const nav = [
         { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, shortcut: "1" },
@@ -58,7 +59,7 @@
     ];
 
     $effect(() => {
-        if ($apiKey && $page.url.pathname === "/") {
+        if ($apiKey && $page.route.id === "/") {
             goto("/dashboard");
         }
     });
@@ -167,7 +168,7 @@
                     <a
                         href={item.href}
                         class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors {$page
-                            .url.pathname === item.href
+                            .route.id === item.href
                             ? 'bg-moss-light text-forest font-medium'
                             : 'text-warm-muted hover:bg-[#F5F3EE] hover:text-warm-text'}"
                         title={sidebarCollapsed ? item.label : ''}
@@ -219,9 +220,9 @@
                 class="h-14 bg-white border-b border-warm-border flex items-center justify-between px-6 shrink-0"
             >
                 <p class="text-sm text-warm-muted">
-                    {$page.url.pathname === "/dashboard"
+                    {$page.route.id === "/dashboard"
                         ? "Dashboard"
-                        : $page.url.pathname.slice(1).replace("/", " > ")}
+                        : $page.route.id ? $page.route.id.slice(1).replace("/", " > ") : ""}
                 </p>
                 <div class="flex items-center gap-3">
                     {#if $isAdmin}
