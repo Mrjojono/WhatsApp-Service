@@ -1,246 +1,267 @@
-const API_BASE = ""
+/**
+ * Client de l'API. Le dashboard est servi par le backend : meme origine, pas de CORS.
+ * (VITE_API_URL permet de pointer vers un autre serveur si besoin.)
+ */
+import type {
+  ApiKey,
+  ButtonDef,
+  Contact,
+  Conversation,
+  LiveEvent,
+  Me,
+  Media,
+  Message,
+  Session,
+  Stats,
+  Tenant,
+  Webhook,
+  WebhookDelivery,
+} from "./types"
 
-function getKey(): string {
-  if (typeof localStorage === "undefined") return ""
-  return localStorage.getItem("ws_api_key") || ""
-}
+export const API_URL = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "")
+const KEY_STORAGE = "ws_api_key"
+const TENANT_STORAGE = "ws_acting_tenant"
 
-export function setApiKey(key: string) {
-  localStorage.setItem("ws_api_key", key)
-}
-
-export function getApiKey(): string {
-  return getKey()
-}
-
-export function clearApiKey() {
-  localStorage.removeItem("ws_api_key")
-}
-
-async function request<T>(
-  method: string,
-  path: string,
-  body?: unknown,
-): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    method,
-    headers: {
-      "Content-Type": "application/json",
-      "X-API-Key": getKey(),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  })
-
-  const data = await res.json()
-
-  if (!res.ok) {
-    throw new ApiError(data.error || data.message || "Erreur inconnue", res.status, data)
-  }
-
-  return data as T
+export const credentials = {
+  get key() {
+    return typeof localStorage === "undefined" ? "" : (localStorage.getItem(KEY_STORAGE) ?? "")
+  },
+  set key(v: string) {
+    if (v) localStorage.setItem(KEY_STORAGE, v)
+    else localStorage.removeItem(KEY_STORAGE)
+  },
+  /** Admin : tenant au nom duquel on agit (en-tete X-Tenant-Id) */
+  get actingTenant() {
+    return typeof localStorage === "undefined" ? "" : (localStorage.getItem(TENANT_STORAGE) ?? "")
+  },
+  set actingTenant(v: string) {
+    if (v) localStorage.setItem(TENANT_STORAGE, v)
+    else localStorage.removeItem(TENANT_STORAGE)
+  },
 }
 
 export class ApiError extends Error {
-  status: number
-  data: unknown
-  constructor(message: string, status: number, data?: unknown) {
+  constructor(
+    message: string,
+    public status: number,
+    public data?: any,
+  ) {
     super(message)
     this.name = "ApiError"
-    this.status = status
-    this.data = data
   }
 }
 
-// ─── Health ───────────────────────────────────────────────────────
-export function health() {
-  return request<{ status: string; uptime: number }>("GET", "/health")
+function headers(extra: Record<string, string> = {}): Record<string, string> {
+  const h: Record<string, string> = { "X-API-Key": credentials.key, ...extra }
+  if (credentials.actingTenant) h["X-Tenant-Id"] = credentials.actingTenant
+  return h
 }
 
-// ─── Tenants ──────────────────────────────────────────────────────
-export function listTenants() {
-  return request<{ tenants: any[] }>("GET", "/api/admin/tenants")
+type Query = Record<string, string | number | boolean | undefined | null>
+
+function qs(query?: Query) {
+  if (!query) return ""
+  const p = new URLSearchParams()
+  for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== null && v !== "") p.set(k, String(v))
+  const s = p.toString()
+  return s ? `?${s}` : ""
 }
 
-export function createTenant(name: string) {
-  return request<{ success: boolean; tenant: any }>("POST", "/api/admin/tenants", { name })
+async function request<T>(method: string, path: string, body?: unknown, query?: Query): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(`${API_URL}${path}${qs(query)}`, {
+      method,
+      headers: headers(body !== undefined ? { "Content-Type": "application/json" } : {}),
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    })
+  } catch {
+    throw new ApiError("Serveur injoignable", 0)
+  }
+  const text = await res.text()
+  let data: any = null
+  try {
+    data = text ? JSON.parse(text) : null
+  } catch {
+    /* reponse non JSON (proxy, page d'erreur) */
+  }
+  if (!res.ok) {
+    const details = Array.isArray(data?.details) ? data.details.map((d: any) => d.message).join(", ") : ""
+    throw new ApiError((data?.error ?? `Erreur HTTP ${res.status}`) + (details ? ` : ${details}` : ""), res.status, data)
+  }
+  return data as T
 }
 
-// ─── API Keys ─────────────────────────────────────────────────────
-export function listApiKeys() {
-  return request<{ apiKeys: any[] }>("GET", "/api/admin/api-keys")
+const get = <T>(p: string, q?: Query) => request<T>("GET", p, undefined, q)
+const post = <T>(p: string, b: unknown = {}) => request<T>("POST", p, b)
+const patch = <T>(p: string, b: unknown) => request<T>("PATCH", p, b)
+const del = <T>(p: string) => request<T>("DELETE", p)
+const enc = encodeURIComponent
+
+export interface SendInput {
+  to: string
+  text?: string
+  type?: "text" | "image" | "video" | "audio" | "document" | "location"
+  media?: { mediaId?: string; url?: string; fileName?: string; ptt?: boolean }
+  location?: { latitude: number; longitude: number; name?: string }
+  buttons?: ButtonDef[]
+  footer?: string
+  sessionId?: string
+  scheduledAt?: string
 }
 
-export function createApiKey(tenantId: string, label?: string) {
-  return request<{ success: boolean; apiKey: string; id: string; warning: string }>(
-    "POST",
-    "/api/admin/api-keys",
-    { tenantId, label },
-  )
-}
+export const api = {
+  health: () => get<{ status: string; uptime: number }>("/health"),
+  ready: () => get<{ status: string; checks: Record<string, string> }>("/ready").catch((e: ApiError) => e.data),
+  me: () => get<Me>("/api/v1/me"),
+  stats: (days = 14, admin = false) => get<Stats>(admin ? "/api/admin/stats" : "/api/v1/stats", { days }),
 
-// ─── Sessions ─────────────────────────────────────────────────────
-export function startSession(sessionId?: string) {
-  return request<{
-    sessionId: string
-    qrCode?: string
-    status: string
-    message: string
-  }>("POST", "/api/v1/sessions/start", { sessionId })
-}
+  sessions: {
+    list: (all = false) => get<{ sessions: Session[] }>(all ? "/api/admin/sessions" : "/api/v1/sessions"),
+    get: (id: string) => get<{ session: Session }>(`/api/v1/sessions/${enc(id)}`),
+    create: (name: string, pairingPhone?: string) => post<{ session: Session }>("/api/v1/sessions", { name, pairingPhone }),
+    rename: (id: string, name: string) => patch<{ session: Session }>(`/api/v1/sessions/${enc(id)}`, { name }),
+    action: (id: string, action: "start" | "stop" | "logout", admin = false) =>
+      post<{ session: Session }>(admin ? `/api/admin/sessions/${enc(id)}/${action}` : `/api/v1/sessions/${enc(id)}/${action}`),
+    remove: (id: string) => del<{ success: boolean }>(`/api/v1/sessions/${enc(id)}`),
+  },
 
-export function listSessions() {
-  return request<{ sessions: any[] }>("GET", "/api/v1/sessions")
-}
+  messages: {
+    send: (input: SendInput) => post<{ message: Message; duplicate: boolean }>("/api/v1/messages", input),
+    broadcast: (input: Omit<SendInput, "to"> & { to?: string[]; tags?: string[]; contactIds?: string[] }) =>
+      post<{ broadcastId: string; total: number; invalid: string[]; status: string }>("/api/v1/messages/broadcast", input),
+    list: (q: Query) => get<{ messages: Message[]; total: number; page: number; totalPages: number }>("/api/v1/messages", q),
+    get: (id: string) => get<{ message: Message }>(`/api/v1/messages/${enc(id)}`),
+    cancel: (id: string) => post<{ message: Message }>(`/api/v1/messages/${enc(id)}/cancel`),
+    retry: (id: string) => post<{ message: Message }>(`/api/v1/messages/${enc(id)}/retry`),
+    broadcastSummary: (id: string) => get<{ total: number; byStatus: Record<string, number> }>(`/api/v1/broadcasts/${enc(id)}`),
+    cancelBroadcast: (id: string) => post<{ cancelled: number }>(`/api/v1/broadcasts/${enc(id)}/cancel`),
+  },
 
-export function stopSession(sessionId: string) {
-  return request<{ success: boolean; message: string }>(
-    "POST",
-    "/api/v1/sessions/stop",
-    { sessionId },
-  )
-}
+  conversations: {
+    list: (q?: string, limit = 40, offset = 0) =>
+      get<{ conversations: Conversation[] }>("/api/v1/conversations", { q, limit, offset }),
+    thread: (chatId: string, before?: string, limit = 50) =>
+      get<{ messages: Message[]; hasMore: boolean }>(`/api/v1/conversations/${enc(chatId)}/messages`, { before, limit }),
+  },
 
-export function getSessionQR(sessionId: string) {
-  return request<{
-    sessionId: string
-    status: string
-    phoneNumber?: string
-    qrCode?: string
-    pairedAt?: string
-  }>("GET", `/api/v1/sessions/qr?sessionId=${encodeURIComponent(sessionId)}`)
-}
+  media: {
+    async upload(file: File): Promise<{ media: Media }> {
+      const form = new FormData()
+      form.append("file", file, file.name)
+      const res = await fetch(`${API_URL}/api/v1/media`, { method: "POST", headers: headers(), body: form })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new ApiError(data.error ?? `Erreur HTTP ${res.status}`, res.status, data)
+      return data
+    },
+    /** URL authentifiee -> blob local (pour afficher un media dans le navigateur) */
+    async blobUrl(id: string): Promise<string> {
+      const res = await fetch(`${API_URL}/api/v1/media/${enc(id)}`, { headers: headers() })
+      if (!res.ok) throw new ApiError("Média indisponible", res.status)
+      return URL.createObjectURL(await res.blob())
+    },
+  },
 
-export interface ButtonDef {
-  id?: string
-  text: string
-  type?: string
-  url?: string
-  phoneNumber?: string
-  copyCode?: string
-  sections?: Array<{ title?: string; rows: Array<{ id: string; title: string; description?: string }> }>
-}
+  contacts: {
+    list: (q: Query) => get<{ contacts: Contact[]; total: number; page: number; totalPages: number }>("/api/v1/contacts", q),
+    tags: () => get<{ tags: Array<{ tag: string; count: number }> }>("/api/v1/contacts/tags"),
+    save: (c: { name: string; phone: string; tags?: string[]; notes?: string | null }) =>
+      post<{ contact: Contact }>("/api/v1/contacts", c),
+    update: (id: string, c: Partial<Contact>) => patch<{ contact: Contact }>(`/api/v1/contacts/${enc(id)}`, c),
+    remove: (id: string) => del(`/api/v1/contacts/${enc(id)}`),
+    importCsv: (csv: string) => post<{ created: number; updated: number; errors: string[] }>("/api/v1/contacts/import", { csv }),
+  },
 
-// ─── Messages ─────────────────────────────────────────────────────
-export function sendMessage(to: string, text: string, type?: string, mediaUrl?: string, sessionId?: string, buttons?: ButtonDef[], footer?: string) {
-  return request<{ success: boolean; messageId: string; status: string }>(
-    "POST",
-    "/api/v1/messages",
-    { to, text, type, mediaUrl, sessionId, buttons, footer },
-  )
-}
+  webhooks: {
+    list: () => get<{ webhooks: Webhook[] }>("/api/v1/webhooks"),
+    get: (id: string) => get<{ webhook: Webhook }>(`/api/v1/webhooks/${enc(id)}`),
+    create: (w: { url: string; events: string[]; description?: string }) => post<{ webhook: Webhook }>("/api/v1/webhooks", w),
+    update: (id: string, w: Partial<Webhook>) => patch<{ webhook: Webhook }>(`/api/v1/webhooks/${enc(id)}`, w),
+    remove: (id: string) => del(`/api/v1/webhooks/${enc(id)}`),
+    rotate: (id: string) => post<{ webhook: Webhook }>(`/api/v1/webhooks/${enc(id)}/rotate-secret`),
+    test: (id: string) =>
+      post<{ success: boolean; status: number | null; error: string | null; durationMs: number }>(`/api/v1/webhooks/${enc(id)}/test`),
+    deliveries: (id: string, status?: string) =>
+      get<{ deliveries: WebhookDelivery[] }>(`/api/v1/webhooks/${enc(id)}/deliveries`, { status, limit: 100 }),
+    redeliver: (deliveryId: string) => post(`/api/v1/webhooks/deliveries/${enc(deliveryId)}/redeliver`),
+  },
 
-export function listMessages(page = 1, limit = 50, direction?: string) {
-  const dir = direction ? `&direction=${direction}` : ""
-  return request<{ messages: any[]; total: number; page: number; totalPages: number }>(
-    "GET",
-    `/api/v1/messages?page=${page}&limit=${limit}${dir}`,
-  )
-}
+  apiKeys: {
+    list: (all = false) => get<{ apiKeys: ApiKey[] }>(all ? "/api/admin/api-keys" : "/api/v1/api-keys"),
+    create: (label: string, opts: { tenantId?: string; expiresAt?: string | null } = {}) =>
+      post<{ apiKey: string; key: ApiKey; warning: string }>(
+        opts.tenantId ? "/api/admin/api-keys" : "/api/v1/api-keys",
+        { label, tenantId: opts.tenantId, expiresAt: opts.expiresAt || undefined },
+      ),
+    update: (id: string, data: { active?: boolean; label?: string }, admin = false) =>
+      patch(admin ? `/api/admin/api-keys/${enc(id)}` : `/api/v1/api-keys/${enc(id)}`, data),
+    remove: (id: string, admin = false) => del(admin ? `/api/admin/api-keys/${enc(id)}` : `/api/v1/api-keys/${enc(id)}`),
+  },
 
-export function listIncomingMessages(page = 1, limit = 50) {
-  return listMessages(page, limit, "incoming")
-}
+  tenants: {
+    list: () => get<{ tenants: Tenant[] }>("/api/admin/tenants"),
+    create: (t: { name: string; maxSessions?: number | null }) => post<{ tenant: Tenant }>("/api/admin/tenants", t),
+    update: (id: string, t: Partial<Pick<Tenant, "name" | "status" | "maxSessions" | "storeIncomingMedia">>) =>
+      patch<{ tenant: Tenant }>(`/api/admin/tenants/${enc(id)}`, t),
+    remove: (id: string) => del(`/api/admin/tenants/${enc(id)}`),
+  },
 
-export function sendScheduledMessage(to: string, text: string, scheduledAt: string, type?: string, mediaUrl?: string, sessionId?: string, buttons?: ButtonDef[], footer?: string) {
-  return request<{ success: boolean; messageId: string; status: string }>(
-    "POST",
-    "/api/v1/messages",
-    { to, text, type, mediaUrl, sessionId, scheduledAt, buttons, footer },
-  )
-}
+  /**
+   * Flux temps reel (SSE via fetch, pour envoyer l'en-tete X-API-Key).
+   * Reconnexion automatique ; retourne une fonction d'arret.
+   */
+  subscribe(onEvent: (e: LiveEvent) => void, onStatus?: (connected: boolean) => void): () => void {
+    let stopped = false
+    let controller: AbortController | null = null
+    let retry = 1000
 
-export function broadcastMessage(to: string[], text: string, scheduledAt?: string, type?: string, mediaUrl?: string, sessionId?: string, buttons?: ButtonDef[], footer?: string) {
-  return request<{ success: boolean; broadcastId: string; total: number; status: string }>(
-    "POST",
-    "/api/v1/messages/broadcast",
-    { to, text, type, mediaUrl, sessionId, scheduledAt, buttons, footer },
-  )
-}
-
-export function listScheduledMessages(page = 1, limit = 50) {
-  return request<{ messages: any[]; total: number; page: number; totalPages: number }>(
-    "GET",
-    `/api/v1/messages/scheduled?page=${page}&limit=${limit}`,
-  )
-}
-
-export function cancelScheduledMessage(id: string) {
-  return request<{ success: boolean }>("DELETE", `/api/v1/messages/scheduled/${id}`)
-}
-
-// ─── Contacts ────────────────────────────────────────────────────
-export function listContacts() {
-  return request<{ contacts: any[] }>("GET", "/api/v1/contacts")
-}
-
-export function createContact(name: string, phone: string) {
-  return request<{ success: boolean; contact: any }>("POST", "/api/v1/contacts", { name, phone })
-}
-
-export function deleteContact(id: string) {
-  return request<{ success: boolean }>("DELETE", `/api/v1/contacts/${id}`)
-}
-
-export function searchContacts(q: string) {
-  return request<{ contacts: any[] }>("GET", `/api/v1/contacts/search?q=${encodeURIComponent(q)}`)
-}
-
-// ─── Stats ────────────────────────────────────────────────────────
-export function getStats() {
-  return request<{ tenants: number; messages: number; activeSessions: number }>(
-    "GET",
-    "/api/admin/stats",
-  )
-}
-
-export function getMyStats() {
-  return request<{ messages: number; activeSessions: number }>(
-    "GET",
-    "/api/v1/stats",
-  )
-}
-
-// ─── Webhooks ─────────────────────────────────────────────────────
-export function listWebhooks() {
-  return request<{ webhooks: any[] }>("GET", "/api/v1/webhooks")
-}
-
-export function createWebhook(url: string, secret?: string) {
-  return request<{ success: boolean; webhook: any }>("POST", "/api/v1/webhooks", {
-    url,
-    events: ["message.received"],
-    secret: secret || undefined,
-  })
-}
-
-export function deleteWebhook(id: string) {
-  return request<{ success: boolean }>("DELETE", `/api/v1/webhooks/${id}`)
-}
-
-export function testWebhook(id: string) {
-  return request<{ success: boolean; status: number; statusText?: string }>(
-    "POST",
-    `/api/v1/webhooks/${id}/test`,
-  )
-}
-
-// ─── Preferences ──────────────────────────────────────────────────
-export function getPreferences(entityType: string, entityId: string) {
-  return request<Record<string, unknown>>(
-    "GET",
-    `/api/v1/preferences/${entityType}/${entityId}`,
-  )
-}
-
-export function updatePreference(
-  entityType: string,
-  entityId: string,
-  key: string,
-  value: unknown,
-) {
-  return request<{ success: boolean; preference: { key: string; value: unknown } }>(
-    "PATCH",
-    `/api/v1/preferences/${entityType}/${entityId}`,
-    { key, value },
-  )
+    const run = async () => {
+      while (!stopped) {
+        controller = new AbortController()
+        try {
+          const res = await fetch(`${API_URL}/api/v1/events`, { headers: headers(), signal: controller.signal })
+          if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
+          onStatus?.(true)
+          retry = 1000
+          const reader = res.body.getReader()
+          const decoder = new TextDecoder()
+          let buffer = ""
+          for (;;) {
+            const { value, done } = await reader.read()
+            if (done) break
+            buffer += decoder.decode(value, { stream: true })
+            let idx
+            while ((idx = buffer.indexOf("\n\n")) >= 0) {
+              const chunk = buffer.slice(0, idx)
+              buffer = buffer.slice(idx + 2)
+              const data = chunk
+                .split("\n")
+                .filter((l) => l.startsWith("data: "))
+                .map((l) => l.slice(6))
+                .join("")
+              const isReady = chunk.includes("event: ready")
+              if (data && !isReady) {
+                try {
+                  onEvent(JSON.parse(data))
+                } catch {
+                  /* evenement illisible */
+                }
+              }
+            }
+          }
+        } catch {
+          /* coupure : on reessaie */
+        }
+        onStatus?.(false)
+        if (stopped) break
+        await new Promise((r) => setTimeout(r, retry))
+        retry = Math.min(retry * 2, 30_000)
+      }
+    }
+    void run()
+    return () => {
+      stopped = true
+      controller?.abort()
+    }
+  },
 }

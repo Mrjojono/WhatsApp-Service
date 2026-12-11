@@ -1,152 +1,154 @@
-# WhatsApp Service — Pont API pour WhatsApp
+# WhatsApp Service
 
-Une solution multi-tenant qui permet de connecter des comptes WhatsApp et de recevoir/envoyer des messages par API.
+API WhatsApp **auto-hébergée** et multi-clients. Vous liez un numéro en scannant un QR code (comme WhatsApp Web), puis vous envoyez et recevez des messages depuis une API REST, un dashboard web ou la ligne de commande `wsvc`.
 
-## À quoi ça sert ?
+- **Envoi** : texte, images, vidéos, audio et notes vocales, documents, localisation, boutons interactifs. Envois programmés et diffusions personnalisées (`{{name}}`).
+- **Réception** : messages entrants, y compris les médias et les clics sur les boutons. Statuts de livraison et de lecture.
+- **Webhooks signés** (HMAC-SHA256), avec relances automatiques, historique des livraisons et renvoi.
+- **Temps réel** : flux SSE, utilisé aussi par le dashboard.
+- **Multi-tenant** : chaque client a ses données isolées, des clés API révocables (avec expiration) et ses propres limites. Un administrateur gère l'ensemble.
+- **Dashboard** : boîte de réception, sessions avec QR code en direct, messages, contacts, webhooks, clés API et tenants. Thème clair et sombre.
+- **CLI `wsvc`** : affiche le QR code dans le terminal, envoie des messages et suit les événements en direct.
 
-Vous avez une application qui doit envoyer ou recevoir des messages WhatsApp de façon automatisée. Au lieu de connecter votre application directement à WhatsApp (ce qui est complexe et instable), vous passez par ce service qui :
-
-- Gère la connexion WhatsApp Web (scan de QR code)
-- Maintient la session active 24h/24
-- Reçoit les messages entrants et les redirige vers votre serveur
-- Envoie les messages que votre application lui demande
-- Gère les files d'attente pour ne rien perdre
-
-## Comment ça marche ?
-
-```
-Votre app → API REST → Service → WhatsApp
-                 ↓
-            Webhook → Votre serveur (messages reçus)
-```
-
-### Envoi de message
-
-1. Votre application fait `POST /api/v1/messages` avec le numéro et le texte
-2. Le service met le message dans une file d'attente (Redis)
-3. Une tâche de fond prend le message et l'envoie via WhatsApp Web
-4. Le statut est mis à jour (envoyé, délivré, échoué)
-
-### Réception de message
-
-1. WhatsApp reçoit un message → le service le détecte immédiatement
-2. Il regarde si vous avez configuré un **webhook** (une URL sur votre serveur)
-3. Il POSTe le message sur votre URL avec une signature HMAC pour prouver que c'est bien lui
-4. Si votre serveur ne répond pas, il réessaie 3 fois
-
-## Concepts
-
-| Notion | Explication |
-|---|---|
-| **Tenant** | Un client / projet. Chaque tenant a ses propres comptes WhatsApp. |
-| **Clé API** | Une clé secrète (`sk_...`) qui authentifie les requêtes de votre app. |
-| **Session** | Un compte WhatsApp connecté (via QR code). Chaque session a son propre numéro. |
-| **Webhook** | Une URL sur votre serveur où le service POSTe les messages reçus. |
-| **Message Log** | L'historique de tous les messages envoyés (avec statut). |
+> Le service utilise [Baileys](https://github.com/WhiskeySockets/Baileys), une bibliothèque non officielle. Il n'est pas affilié à WhatsApp ni à Meta. Respectez les conditions d'utilisation de WhatsApp et évitez le spam, qui mène au bannissement du numéro.
 
 ## Démarrage rapide
 
+Prérequis : Node.js ≥ 22 et Docker (pour PostgreSQL et Redis).
+
 ```bash
-# 1. Lancer l'infrastructure (PostgreSQL + MongoDB + Redis)
+cp .env.example .env              # puis choisissez un ADMIN_KEY long et aléatoire
+npm install && npm --prefix frontend install
+npm run docker:up                 # PostgreSQL + Redis (exposés sur localhost uniquement)
+npm run db:deploy                 # applique les migrations
+npm run build:all                 # compile le backend et le dashboard
+npm start                         # http://localhost:3000
+```
+
+Ouvrez ensuite http://localhost:3000/dashboard et connectez-vous avec `ADMIN_KEY`. Créez un tenant avec une clé API, puis une session, et scannez le QR code.
+
+En développement, lancez `npm run dev` pour le backend (rechargement auto) et `npm --prefix frontend run dev` pour le dashboard sur :5173, avec un proxy vers l'API.
+
+### Docker (production)
+
+```bash
+# .env : ADMIN_KEY, APP_SECRET (openssl rand -hex 32), PUBLIC_URL, POSTGRES_PASSWORD
+docker compose --profile app up -d --build
+```
+
+L'image applique les migrations au démarrage, sert l'API et le dashboard sur le port 3000, et stocke les médias dans le volume `/data`. Placez un reverse proxy HTTPS (Caddy, Nginx, Traefik) devant le service.
+
+## Architecture
+
+```
+src/
+├── main.ts                 démarrage, restauration des sessions, arrêt propre
+├── app.ts                  Fastify : plugins, erreurs, OpenAPI, dashboard statique
+├── config/env.ts           variables d'environnement validées (zod)
+├── infra/                  prisma, redis, logger, erreurs, bus d'événements, crypto, réseau (anti-SSRF), téléphones
+├── modules/
+│   ├── auth/               authentification par clé (X-API-Key), admin, X-Tenant-Id
+│   ├── api-keys/           clés API (sha256, préfixe visible, expiration, révocation)
+│   ├── tenants/            gestion des clients (admin)
+│   ├── whatsapp/           SessionManager (Baileys), état d'auth dans PostgreSQL, parsing entrant, contenu sortant
+│   ├── sessions/           API des sessions (création, QR, appairage, start/stop/logout)
+│   ├── messages/           envoi, file BullMQ, programmation, diffusion, conversations, statuts
+│   ├── media/              upload, stockage, liens signés
+│   ├── webhooks/           abonnements, livraisons signées et relances (BullMQ)
+│   ├── contacts/           carnet, tags, import CSV
+│   ├── stats/              statistiques
+│   └── events/             flux SSE
+└── cli/                    CLI wsvc
+frontend/                   dashboard SvelteKit 2 / Svelte 5 (statique, servi par le backend)
+test/                       tests unitaires et d'intégration (vitest, vraie base de test)
+```
+
+- **PostgreSQL** stocke tout : tenants, clés, sessions avec leurs identifiants WhatsApp, messages, contacts, webhooks et médias (métadonnées).
+- **Redis / BullMQ** gère les files d'envoi (débit limité, relances, envois programmés) et de livraison des webhooks.
+- Chaque message a une ligne en base dès sa création. Son statut évolue : `scheduled` → `queued` → `sending` → `sent` → `delivered` → `read`, ou bien `failed` ou `cancelled`. Les messages entrants ont le statut `received`.
+- Le service doit tourner en **une seule instance** : une connexion WhatsApp ne peut vivre que dans un seul processus.
+
+## API
+
+Toutes les routes `/api/v1/*` exigent l'en-tête `X-API-Key`. La référence complète, interactive, est sur **`/api-docs`** (OpenAPI). Un guide est disponible sur `/docs`.
+
+| Domaine | Routes principales |
+|---|---|
+| Compte | `GET /api/v1/me` |
+| Sessions | `GET/POST /api/v1/sessions`, `GET/PATCH/DELETE /api/v1/sessions/:id`, `POST /api/v1/sessions/:id/start\|stop\|logout` |
+| Messages | `POST /api/v1/messages`, `POST /api/v1/messages/broadcast`, `GET /api/v1/messages`, `GET /api/v1/messages/scheduled`, `POST /api/v1/messages/:id/cancel\|retry`, `GET /api/v1/broadcasts/:id` |
+| Conversations | `GET /api/v1/conversations`, `GET /api/v1/conversations/:chatId/messages` |
+| Médias | `POST /api/v1/media` (multipart), `GET/DELETE /api/v1/media/:id` |
+| Contacts | `GET/POST /api/v1/contacts`, `POST /api/v1/contacts/import`, `GET /api/v1/contacts/tags`, `PATCH/DELETE /api/v1/contacts/:id` |
+| Webhooks | `GET/POST /api/v1/webhooks`, `PATCH/DELETE /api/v1/webhooks/:id`, `POST …/:id/test\|rotate-secret`, `GET …/:id/deliveries`, `POST /api/v1/webhooks/deliveries/:id/redeliver` |
+| Clés API | `GET/POST /api/v1/api-keys`, `PATCH/DELETE /api/v1/api-keys/:id` |
+| Temps réel | `GET /api/v1/events` (SSE) |
+| Admin | `/api/admin/tenants`, `/api/admin/api-keys`, `/api/admin/sessions`, `/api/admin/stats` |
+| Santé | `GET /health`, `GET /ready` |
+
+Exemple :
+
+```bash
+curl -X POST http://localhost:3000/api/v1/messages \
+  -H "X-API-Key: sk_..." -H "Content-Type: application/json" \
+  -d '{"to":"22890123456","text":"Bonjour !","idempotencyKey":"commande-42"}'
+```
+
+### Webhooks
+
+Événements disponibles : `message.received`, `message.sent`, `message.delivered`, `message.read`, `message.failed` et `session.status`. Chaque requête porte trois en-têtes :
+
+- `X-Webhook-Event`
+- `X-Webhook-Id` (identifiant unique de la livraison)
+- `X-Webhook-Signature: sha256=<HMAC-SHA256(secret, corps brut)>`
+
+Une réponse non-2xx, ou l'absence de réponse sous 10 s, déclenche une relance avec un délai croissant (6 tentatives par défaut).
+
+## CLI
+
+```bash
+npm run build && npm link         # installe la commande wsvc
+wsvc login --url http://localhost:3000
+wsvc sessions new Support         # QR code dans le terminal
+wsvc send 22890123456 "Bonjour" --image ./promo.jpg
+wsvc broadcast "Bonjour {{name}}" --tag clients
+wsvc chats ls && wsvc chats show 22890123456
+wsvc tail                         # événements en direct
+wsvc --help
+```
+
+Options globales : `--url`, `--key`, `--tenant` (admin) et `--json` (sortie pour scripts). La configuration est enregistrée dans `~/.config/wsvc/config.json`, en mode 0600.
+
+## Configuration
+
+Toutes les variables sont documentées dans [`.env.example`](.env.example). Les principales :
+
+| Variable | Rôle |
+|---|---|
+| `DATABASE_URL` | PostgreSQL (obligatoire) |
+| `ADMIN_KEY` | clé administrateur, au moins 12 caractères (obligatoire) |
+| `APP_SECRET` | signature des liens médias (obligatoire en production) |
+| `REDIS_URL` | Redis (par défaut `redis://127.0.0.1:6379`) |
+| `PUBLIC_URL` | URL publique, utilisée dans les liens médias envoyés aux webhooks |
+| `SEND_RATE_PER_SECOND` | débit d'envoi global (5 par défaut) |
+| `MAX_SESSIONS_PER_TENANT` / `MAX_SESSIONS_GLOBAL` | limites de sessions |
+| `CORS_ORIGIN` | origines autorisées si le dashboard est hébergé ailleurs |
+
+## Tests
+
+```bash
 npm run docker:up
-
-# 2. Créer les tables
-npm run db:migrate
-
-# 3. Démarrer le serveur
-npm run dev
+npm test           # unitaires + intégration (crée et migre la base whatsapp_test, Redis db 15)
+npm run typecheck  # backend + dashboard
 ```
 
-Le serveur écoute sur http://localhost:3000.
+La CI GitHub (`.github/workflows/ci.yml`) lance le typecheck, les tests et les builds, puis construit l'image Docker.
 
-### Premiers pas
+## Migration depuis la v1
 
-1. Allez sur http://localhost:3000
-2. Entrez la clé admin (configurée dans `.env` : `admin-secret-key-change-me`)
-3. Créez un tenant ("Mon Projet")
-4. Générez une clé API pour ce tenant
-5. Utilisez cette clé dans vos requêtes (en-tête `X-API-Key`)
-6. Créez une session WhatsApp en scannant le QR code
-7. Envoyez votre premier message !
+La migration `20261211162900_v2_refonte` convertit les données existantes :
 
-## Fichier de configuration
-
-Copiez `.env.example` en `.env` :
-
-```
-ADMIN_KEY="votre-cle-secrete"
-```
-
-## Interface web
-
-Le tableau de bord SvelteKit (accessible à http://localhost:3000) permet de :
-
-- Voir les stats en temps réel (sessions actives, messages envoyés)
-- Démarrer/arrêter des sessions WhatsApp avec QR code
-- Envoyer des messages simples, programmés, ou avec boutons interactifs
-- Diffusion (broadcast) vers plusieurs destinataires
-- Gérer les tenants et clés API
-- Gérer un carnet de contacts
-- Configurer les webhooks
-- Consulter l'historique des messages
-- Documentation API intégrée à `/docs`
-
-## API Endpoints
-
-| Méthode | Route | Description |
-|---------|-------|-------------|
-| `POST` | `/api/v1/sessions/start` | Démarrer une session WhatsApp |
-| `GET` | `/api/v1/sessions` | Lister les sessions |
-| `GET` | `/api/v1/sessions/qr` | QR code d'une session |
-| `POST` | `/api/v1/sessions/stop` | Arrêter une session |
-| `POST` | `/api/v1/messages` | Envoyer un message (texte, image, boutons) |
-| `GET` | `/api/v1/messages` | Historique des messages |
-| `GET` | `/api/v1/messages/scheduled` | Messages programmés |
-| `DELETE` | `/api/v1/messages/scheduled/:id` | Annuler une programmation |
-| `POST` | `/api/v1/messages/broadcast` | Diffusion groupée |
-| `POST` | `/api/v1/contacts` | Créer un contact |
-| `GET` | `/api/v1/contacts` | Lister les contacts |
-| `GET` | `/api/v1/contacts/search` | Rechercher un contact |
-| `DELETE` | `/api/v1/contacts/:id` | Supprimer un contact |
-| `POST` | `/api/v1/webhooks` | Créer un webhook |
-| `POST` | `/api/v1/webhooks/:id/test` | Tester un webhook |
-| `GET` | `/api/v1/stats` | Statistiques du tenant |
-| `GET` | `/api/admin/stats` | Statistiques globales (admin) |
-| `GET` | `/api/admin/tenants` | Gestion des tenants (admin) |
-| `GET` | `/api/admin/api-keys` | Gestion des clés API (admin) |
-
-### Boutons interactifs
-
-Ajoutez jusqu'à 3 boutons à vos messages :
-
-```json
-POST /api/v1/messages
-{
-  "to": "22890123456",
-  "text": "Confirmez votre rendez-vous :",
-  "buttons": [
-    { "id": "yes", "text": "Oui" },
-    { "id": "no", "text": "Non" },
-    { "id": "later", "text": "Plus tard" }
-  ]
-}
-```
-
-Les clics sur boutons sont reçus via webhook comme des messages entrants avec `selectedButtonId`.
-
-## Variables d'environnement
-
-| Variable | Description | Défaut |
-|----------|-------------|--------|
-| `PORT` | Port du serveur | `3000` |
-| `HOST` | Hôte | `0.0.0.0` |
-| `ADMIN_KEY` | Clé admin pour l'interface | `admin-secret-key` |
-| `DATABASE_URL` | PostgreSQL (Prisma) | `postgresql://...` |
-| `MONGODB_URI` | MongoDB (sessions Baileys) | `mongodb://localhost:27017` |
-| `REDIS_URL` | Redis (BullMQ) | `redis://localhost:6379` |
-| `CORS_ORIGIN` | Origine CORS | `*` |
-| `RATE_LIMIT_MAX` | Requêtes/min max par clé | `60` |
-
-## Licence
-
-ISC
+- **Historique** : `MessageLog` est copié dans `Message` (statuts convertis). La table `Preference` est supprimée. Les webhooks dont le transfert était désactivé (`forward.enabled=false`) sont désactivés.
+- **MongoDB n'est plus utilisé.** Les identifiants WhatsApp sont maintenant stockés dans PostgreSQL, donc chaque **session doit être reliée une fois** : rescannez le QR code depuis le dashboard ou avec `wsvc sessions qr <id>`.
+- **Clés API v1** (bcrypt) : les clés créées avec un préfixe restent valides. Les plus anciennes, sans préfixe, doivent être régénérées.
+- **Compatibilité API** : les anciennes routes `/api/v1/sessions/start|qr|stop` et `DELETE /api/v1/messages/scheduled/:id` sont toujours acceptées (dépréciées).

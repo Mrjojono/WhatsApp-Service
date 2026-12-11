@@ -1,31 +1,22 @@
 <script lang="ts">
-    let {
-        page,
-        totalPages,
-        onPageChange,
-    }: {
-        page: number;
-        totalPages: number;
-        onPageChange: (p: number) => void;
-    } = $props();
+    import { ChevronLeft, ChevronRight } from "lucide-svelte";
+
+    let { page, totalPages, total, onPageChange }: { page: number; totalPages: number; total?: number; onPageChange: (p: number) => void } = $props();
 </script>
 
-{#if totalPages > 1}
-    <div class="px-5 py-3 border-t border-warm-border flex items-center justify-center gap-2">
-        <button
-            onclick={() => onPageChange(page - 1)}
-            disabled={page <= 1}
-            class="px-3 py-1 text-xs border border-warm-border rounded-lg disabled:opacity-30 hover:bg-[#F5F3EE] transition-colors"
-        >
-            ←
-        </button>
-        <span class="text-xs text-warm-muted">{page} / {totalPages}</span>
-        <button
-            onclick={() => onPageChange(page + 1)}
-            disabled={page >= totalPages}
-            class="px-3 py-1 text-xs border border-warm-border rounded-lg disabled:opacity-30 hover:bg-[#F5F3EE] transition-colors"
-        >
-            →
-        </button>
+{#if totalPages > 1 || total !== undefined}
+    <div class="px-4 py-3 flex items-center justify-between text-xs text-warm-muted">
+        <span>{total !== undefined ? `${total} résultat${total > 1 ? "s" : ""}` : ""}</span>
+        {#if totalPages > 1}
+            <div class="flex items-center gap-2">
+                <button class="icon-btn" onclick={() => onPageChange(page - 1)} disabled={page <= 1} aria-label="Page précédente">
+                    <ChevronLeft class="w-4 h-4" />
+                </button>
+                <span>{page} / {totalPages}</span>
+                <button class="icon-btn" onclick={() => onPageChange(page + 1)} disabled={page >= totalPages} aria-label="Page suivante">
+                    <ChevronRight class="w-4 h-4" />
+                </button>
+            </div>
+        {/if}
     </div>
 {/if}

@@ -1,341 +1,222 @@
 <script lang="ts">
-    import { onMount } from "svelte";
+    import { base } from "$app/paths";
+    import { ArrowLeft, Code2, MessageCircle } from "lucide-svelte";
+    import { auth } from "$lib/stores.svelte";
+    import CopyButton from "$lib/components/CopyButton.svelte";
+
+    const origin = typeof location !== "undefined" ? location.origin : "https://votre-serveur";
 
     const sections = [
-        { id: "auth", label: "Authentification" },
-        { id: "sessions", label: "Sessions" },
-        { id: "messages", label: "Messages" },
-        { id: "interactive", label: "Boutons interactifs" },
-        { id: "broadcast", label: "Diffusion" },
-        { id: "scheduled", label: "Programmation" },
-        { id: "contacts", label: "Contacts" },
-        { id: "webhooks", label: "Webhooks" },
+        { id: "demarrage", title: "Démarrage" },
+        { id: "auth", title: "Authentification" },
+        { id: "sessions", title: "Sessions" },
+        { id: "envoi", title: "Envoyer un message" },
+        { id: "medias", title: "Médias" },
+        { id: "diffusion", title: "Diffusion" },
+        { id: "reception", title: "Recevoir (webhooks)" },
+        { id: "temps-reel", title: "Temps réel (SSE)" },
+        { id: "cli", title: "CLI" },
+        { id: "erreurs", title: "Erreurs & limites" },
     ];
 
-    let activeId = $state("auth");
+    const ex = {
+        auth: `curl ${origin}/api/v1/me -H "X-API-Key: sk_..."`,
+        session: `# 1. Creer la session (demarre la liaison)
+curl -X POST ${origin}/api/v1/sessions -H "X-API-Key: sk_..." \\
+  -H "Content-Type: application/json" -d '{"name":"Support"}'
 
-    onMount(() => {
-        const observer = new IntersectionObserver(
-            (entries) => {
-                for (const entry of entries) {
-                    if (entry.isIntersecting) {
-                        activeId = entry.target.id;
-                    }
-                }
-            },
-            { rootMargin: "-80px 0px -60% 0px" }
-        );
-        for (const { id } of sections) {
-            const el = document.getElementById(id);
-            if (el) observer.observe(el);
-        }
-        return () => observer.disconnect();
-    });
+# 2. Recuperer le QR code (data URL PNG dans "qrCode")
+curl ${origin}/api/v1/sessions/<id> -H "X-API-Key: sk_..."
 
-    function scrollTo(id: string) {
-        activeId = id;
-        const el = document.getElementById(id);
-        if (el) el.scrollIntoView({ behavior: "smooth" });
-    }
+# Variante sans QR : code d'appairage
+curl -X POST ${origin}/api/v1/sessions -H "X-API-Key: sk_..." \\
+  -H "Content-Type: application/json" -d '{"name":"Support","pairingPhone":"22890123456"}'`,
+        send: `curl -X POST ${origin}/api/v1/messages -H "X-API-Key: sk_..." \\
+  -H "Content-Type: application/json" -d '{
+    "to": "22890123456",
+    "text": "Bonjour ! Votre commande est prete.",
+    "idempotencyKey": "commande-1234"
+  }'
+# -> 202 { "message": { "id": "...", "status": "queued", ... } }`,
+        buttons: `{
+  "to": "22890123456",
+  "text": "Confirmez-vous le rendez-vous ?",
+  "footer": "Cabinet Dupont",
+  "buttons": [
+    { "id": "oui", "text": "Oui" },
+    { "id": "non", "text": "Non" },
+    { "type": "cta_url", "text": "Voir le detail", "url": "https://exemple.com/rdv/42" }
+  ]
+}`,
+        schedule: `{ "to": "22890123456", "text": "Rappel : RDV demain 9h", "scheduledAt": "2026-12-24T08:00:00Z" }`,
+        media: `# Upload puis envoi
+curl -X POST ${origin}/api/v1/media -H "X-API-Key: sk_..." -F "file=@facture.pdf"
+# -> { "media": { "id": "med_..." } }
+
+curl -X POST ${origin}/api/v1/messages -H "X-API-Key: sk_..." \\
+  -H "Content-Type: application/json" -d '{
+    "to": "22890123456", "type": "document", "text": "Votre facture",
+    "media": { "mediaId": "med_..." }
+  }'
+
+# Ou directement depuis une URL publique
+{ "to": "22890123456", "type": "image", "media": { "url": "https://exemple.com/promo.jpg" } }`,
+        broadcast: `curl -X POST ${origin}/api/v1/messages/broadcast -H "X-API-Key: sk_..." \\
+  -H "Content-Type: application/json" -d '{
+    "tags": ["clients-vip"],
+    "to": ["22890000001"],
+    "text": "Bonjour {{name}}, -20% ce week-end !"
+  }'
+# -> { "broadcastId": "...", "total": 42, "invalid": [] }
+# Suivi : GET /api/v1/broadcasts/<broadcastId>`,
+        webhook: `POST https://votre-serveur/webhook
+X-Webhook-Event: message.received
+X-Webhook-Id: <id unique de livraison>
+X-Webhook-Signature: sha256=<HMAC-SHA256(secret, corps brut)>
+
+{
+  "id": "<id de livraison>",
+  "event": "message.received",
+  "timestamp": "2026-12-11T10:00:00.000Z",
+  "data": {
+    "id": "...", "chatId": "22890123456", "pushName": "Ama",
+    "type": "text", "body": "Bonjour", "media": null,
+    "selectedButtonId": null, "status": "received"
+  }
+}`,
+        verify: `import crypto from "node:crypto"
+
+app.post("/webhook", express.raw({ type: "application/json" }), (req, res) => {
+  const expected = "sha256=" + crypto.createHmac("sha256", process.env.WEBHOOK_SECRET)
+    .update(req.body).digest("hex")
+  const received = req.get("X-Webhook-Signature") ?? ""
+  if (expected.length !== received.length ||
+      !crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(received))) {
+    return res.sendStatus(401)
+  }
+  const event = JSON.parse(req.body)
+  // ... traitement (idempotent : event.id peut etre rejoue)
+  res.sendStatus(200)
+})`,
+        sse: `curl -N ${origin}/api/v1/events?events=message.received,session.status -H "X-API-Key: sk_..."`,
+        cli: `npm run build && npm link     # installe la commande wsvc
+wsvc login --url ${origin}       # demande la cle et la memorise
+wsvc sessions new Support        # QR code affiche dans le terminal
+wsvc send 22890123456 "Bonjour"  # --image photo.jpg, --at "2026-12-24 09:00"...
+wsvc chats ls                    # conversations
+wsvc tail                        # evenements en direct
+wsvc --help                      # toutes les commandes`,
+    };
 </script>
 
-<svelte:head>
-    <title>Documentation API - WhatsApp Service</title>
-</svelte:head>
+<svelte:head><title>Documentation — WhatsApp Service</title></svelte:head>
 
-<div class="flex gap-8 py-8 px-4 sm:px-6 max-w-6xl mx-auto">
-    <!-- Sidebar nav -->
-    <nav class="hidden lg:block w-56 shrink-0">
-        <div class="sticky top-24 space-y-1">
-            <p class="text-xs font-semibold text-warm-text uppercase tracking-wider mb-3">Documentation</p>
-            {#each sections as { id, label }}
-                <button
-                    onclick={() => scrollTo(id)}
-                    class="block w-full text-left text-sm px-3 py-1.5 rounded-lg transition-colors"
-                    class:text-forest={activeId === id}
-                    class:font-medium={activeId === id}
-                    class:text-warm-muted={activeId !== id}
-                    class:hover:text-warm-text={activeId !== id}
-                >
-                    {label}
-                </button>
-            {/each}
-            <a
-                href="/"
-                class="block text-sm px-3 py-1.5 text-warm-muted hover:text-forest transition-colors mt-4 border-t border-warm-border pt-4"
-            >
-                &larr; Accueil
-            </a>
+{#snippet code(text: string, lang = "")}
+    <div class="relative group">
+        <pre class="bg-[#1d1f1c] text-[#e6e4dc] rounded-lg p-4 text-xs leading-relaxed overflow-x-auto" data-lang={lang}>{text}</pre>
+        <div class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity bg-surface rounded-md"><CopyButton value={text} /></div>
+    </div>
+{/snippet}
+
+<div class="min-h-screen">
+    <header class="h-14 border-b border-warm-border bg-surface/80 backdrop-blur sticky top-0 z-20">
+        <div class="max-w-6xl mx-auto h-full px-4 flex items-center gap-4">
+            <a href="{base}/" class="flex items-center gap-2 font-semibold text-sm"><MessageCircle class="w-5 h-5 text-forest" />WhatsApp Service</a>
+            <span class="text-warm-muted text-sm">/ Documentation</span>
+            <div class="flex-1"></div>
+            <a href="/api-docs" class="btn-ghost btn-sm"><Code2 class="w-3.5 h-3.5" />Référence API</a>
+            <a href="{base}/{auth.loggedIn ? 'dashboard' : 'dashboard'}" class="btn-primary btn-sm"><ArrowLeft class="w-3.5 h-3.5" />Dashboard</a>
         </div>
-    </nav>
+    </header>
 
-    <!-- Content -->
-    <div class="flex-1 min-w-0 max-w-3xl">
-        <div class="mb-8">
-            <div class="flex items-center gap-3 mb-1">
-                <div class="w-8 h-8 rounded-lg bg-moss-light flex items-center justify-center">
-                    <span class="text-forest text-sm font-bold">API</span>
-                </div>
-                <div>
-                    <h1 class="text-xl font-semibold text-warm-text">Documentation API</h1>
-                    <p class="text-sm text-warm-muted">WhatsApp Multi-Tenant Service</p>
-                </div>
-            </div>
-            <!-- Mobile nav -->
-            <div class="lg:hidden mt-4 flex gap-1.5 overflow-x-auto pb-2 scrollbar-none">
-                {#each sections as { id, label }}
-                    <button
-                        onclick={() => scrollTo(id)}
-                        class="shrink-0 text-xs px-3 py-1.5 rounded-full border transition-colors"
-                        class:bg-forest={activeId === id}
-                        class:text-white={activeId === id}
-                        class:border-forest={activeId === id}
-                        class:border-warm-border={activeId !== id}
-                        class:text-warm-muted={activeId !== id}
-                    >
-                        {label}
-                    </button>
-                {/each}
-            </div>
-        </div>
+    <div class="max-w-6xl mx-auto px-4 py-8 flex gap-10">
+        <nav class="hidden lg:block w-48 shrink-0">
+            <ul class="sticky top-20 space-y-1 text-sm">
+                {#each sections as s}<li><a href="#{s.id}" class="block px-3 py-1.5 rounded-md text-warm-muted hover:text-warm-text hover:bg-subtle">{s.title}</a></li>{/each}
+            </ul>
+        </nav>
 
-        <section id="auth" class="mb-10">
-            <h2 class="text-lg font-semibold text-warm-text mb-3">Authentification</h2>
-            <p class="text-sm text-warm-muted mb-3">
-                Toutes les requêtes API nécessitent une clé API transmise via l'en-tête <code class="text-forest font-mono text-xs bg-moss-light px-1.5 py-0.5 rounded">X-API-Key</code>.
-            </p>
-            <pre class="bg-[#F5F3EE] rounded-xl p-4 text-xs font-mono text-warm-text overflow-x-auto"><span class="text-warm-muted"># Header requis</span>
-X-API-Key: sk_votre_cle_api</pre>
-        </section>
+        <article class="flex-1 min-w-0 space-y-12 pb-24 text-sm leading-relaxed">
+            <section id="demarrage" class="space-y-3 scroll-mt-20">
+                <h1 class="text-2xl font-semibold">Documentation</h1>
+                <p class="text-warm-muted">WhatsApp Service relie des numéros WhatsApp (comme WhatsApp Web) et expose une API REST pour envoyer et recevoir des messages. Trois étapes :</p>
+                <ol class="list-decimal list-inside space-y-1">
+                    <li>Obtenir une <b>clé API</b> (créée par l'administrateur, page <i>Tenants</i> ou <i>Clés API</i>).</li>
+                    <li>Créer une <b>session</b> et scanner le QR code avec le téléphone.</li>
+                    <li>Envoyer des messages via l'API et recevoir les réponses par <b>webhook</b>.</li>
+                </ol>
+                <p class="text-warm-muted">La référence complète (tous les champs, essais en direct) est sur <a href="/api-docs" class="text-forest hover:underline">/api-docs</a>.</p>
+            </section>
 
-        <section id="sessions" class="mb-10">
-            <h2 class="text-lg font-semibold text-warm-text mb-3">Sessions WhatsApp</h2>
+            <section id="auth" class="space-y-3 scroll-mt-20">
+                <h2 class="text-lg font-semibold">Authentification</h2>
+                <p>Chaque requête porte l'en-tête <code class="kbd">X-API-Key</code>. Une clé donne accès aux données de son tenant uniquement. La clé administrateur peut agir pour un tenant avec l'en-tête <code class="kbd">X-Tenant-Id</code>.</p>
+                {@render code(ex.auth)}
+            </section>
 
-            <h3 class="text-sm font-medium text-warm-text mt-4 mb-2">Démarrer une session</h3>
-            <pre class="bg-[#F5F3EE] rounded-xl p-4 text-xs font-mono text-warm-text overflow-x-auto"><span class="text-green-600">POST</span> /api/v1/sessions/start
-<span class="text-warm-muted">Content-Type: application/json</span>
+            <section id="sessions" class="space-y-3 scroll-mt-20">
+                <h2 class="text-lg font-semibold">Sessions</h2>
+                <p>Une session = un numéro lié. Elle redémarre seule après un redémarrage du serveur et se reconnecte automatiquement en cas de coupure. Statuts : <code class="kbd">starting</code>, <code class="kbd">qr</code>, <code class="kbd">connected</code>, <code class="kbd">reconnecting</code>, <code class="kbd">disconnected</code>, <code class="kbd">logged_out</code>.</p>
+                {@render code(ex.session)}
+                <p class="text-warm-muted">Actions : <code class="kbd">POST /api/v1/sessions/:id/start | stop | logout</code>, <code class="kbd">PATCH</code> pour renommer, <code class="kbd">DELETE</code> pour supprimer. <i>stop</i> garde la liaison, <i>logout</i> délie l'appareil.</p>
+            </section>
 
-&#123;
-    "sessionId": "mon-session" <span class="text-warm-muted">// optionnel</span>
-&#125;</pre>
+            <section id="envoi" class="space-y-3 scroll-mt-20">
+                <h2 class="text-lg font-semibold">Envoyer un message</h2>
+                <p>L'envoi est asynchrone : l'API répond <code class="kbd">202</code> avec le message en statut <code class="kbd">queued</code>, puis il passe à <code class="kbd">sent</code> → <code class="kbd">delivered</code> → <code class="kbd">read</code> (ou <code class="kbd">failed</code> après plusieurs tentatives). Passez un <code class="kbd">idempotencyKey</code> pour pouvoir rejouer une requête sans doublon.</p>
+                {@render code(ex.send)}
+                <p><b>Boutons</b> : réponses rapides, liens, appel ou copie de code. Si l'appareil du destinataire ne les affiche pas, ils sont envoyés en texte numéroté.</p>
+                {@render code(ex.buttons, "json")}
+                <p><b>Programmation</b> : ajoutez <code class="kbd">scheduledAt</code>. Annulation : <code class="kbd">POST /api/v1/messages/:id/cancel</code>. Relance d'un échec : <code class="kbd">POST /api/v1/messages/:id/retry</code>.</p>
+                {@render code(ex.schedule, "json")}
+            </section>
 
-            <div class="bg-[#F5F3EE] rounded-xl p-4 mt-2 text-xs font-mono text-warm-text overflow-x-auto"><span class="text-warm-muted">// Réponse (200)</span>
-&#123;
-    "sessionId": "mon-session",
-    "status": "connecting",
-    "qrCode": "data:image/png;base64,...",
-    "message": "Session demarree. Scannez le QR code."
-&#125;</div>
+            <section id="medias" class="space-y-3 scroll-mt-20">
+                <h2 class="text-lg font-semibold">Médias</h2>
+                <p>Image, vidéo, audio (ou note vocale avec <code class="kbd">ptt: true</code>) et document. Taille max : 16 Mo par défaut. Les médias reçus sont stockés et accessibles via <code class="kbd">media.url</code> (lien signé, valable 7 jours) dans les webhooks.</p>
+                {@render code(ex.media)}
+            </section>
 
-            <h3 class="text-sm font-medium text-warm-text mt-4 mb-2">Lister les sessions</h3>
-            <pre class="bg-[#F5F3EE] rounded-xl p-4 text-xs font-mono text-warm-text overflow-x-auto"><span class="text-blue-600">GET</span> /api/v1/sessions</pre>
+            <section id="diffusion" class="space-y-3 scroll-mt-20">
+                <h2 class="text-lg font-semibold">Diffusion</h2>
+                <p>Un même message vers une liste de numéros, de contacts ou de tags (jusqu'à 1000). <code class="kbd">{"{{name}}"}</code> et <code class="kbd">{"{{phone}}"}</code> sont remplacés pour chaque destinataire. Le débit est limité pour protéger le numéro.</p>
+                {@render code(ex.broadcast)}
+            </section>
 
-            <h3 class="text-sm font-medium text-warm-text mt-4 mb-2">Obtenir le QR code</h3>
-            <pre class="bg-[#F5F3EE] rounded-xl p-4 text-xs font-mono text-warm-text overflow-x-auto"><span class="text-blue-600">GET</span> /api/v1/sessions/qr?sessionId=mon-session</pre>
+            <section id="reception" class="space-y-3 scroll-mt-20">
+                <h2 class="text-lg font-semibold">Recevoir (webhooks)</h2>
+                <p>Événements : <code class="kbd">message.received</code>, <code class="kbd">message.sent</code>, <code class="kbd">message.delivered</code>, <code class="kbd">message.read</code>, <code class="kbd">message.failed</code>, <code class="kbd">session.status</code>. Votre serveur doit répondre en 2xx sous 10 s ; sinon la livraison est réessayée (délai croissant, 6 tentatives). L'historique est visible dans le dashboard et peut être rejoué.</p>
+                {@render code(ex.webhook)}
+                <p>Vérifiez toujours la signature avec le <b>corps brut</b> :</p>
+                {@render code(ex.verify, "js")}
+            </section>
 
-            <h3 class="text-sm font-medium text-warm-text mt-4 mb-2">Arrêter une session</h3>
-            <pre class="bg-[#F5F3EE] rounded-xl p-4 text-xs font-mono text-warm-text overflow-x-auto"><span class="text-orange-600">POST</span> /api/v1/sessions/stop
-&#123; "sessionId": "mon-session" &#125;</pre>
-        </section>
+            <section id="temps-reel" class="space-y-3 scroll-mt-20">
+                <h2 class="text-lg font-semibold">Temps réel (SSE)</h2>
+                <p>Alternative aux webhooks pour un client connecté en permanence : un flux Server-Sent Events avec les mêmes événements.</p>
+                {@render code(ex.sse)}
+            </section>
 
-        <section id="messages" class="mb-10">
-            <h2 class="text-lg font-semibold text-warm-text mb-3">Envoyer un message</h2>
-            <pre class="bg-[#F5F3EE] rounded-xl p-4 text-xs font-mono text-warm-text overflow-x-auto"><span class="text-green-600">POST</span> /api/v1/messages
-&#123;
-    "to": "22890123456",
-    "text": "Bonjour !",
-    "sessionId": "mon-session", <span class="text-warm-muted">// optionnel</span>
-    "scheduledAt": "2026-07-06T10:00:00.000Z" <span class="text-warm-muted">// optionnel</span>
-&#125;</pre>
+            <section id="cli" class="space-y-3 scroll-mt-20">
+                <h2 class="text-lg font-semibold">CLI</h2>
+                <p>Toutes les fonctions du dashboard sont disponibles en ligne de commande. Ajoutez <code class="kbd">--json</code> pour une sortie exploitable dans des scripts.</p>
+                {@render code(ex.cli)}
+            </section>
 
-            <div class="bg-[#F5F3EE] rounded-xl p-4 mt-2 text-xs font-mono text-warm-text overflow-x-auto"><span class="text-warm-muted">// Réponse (200)</span>
-&#123;
-    "success": true,
-    "messageId": "uuid",
-    "status": "queued"
-&#125;</div>
-
-            <h3 class="text-sm font-medium text-warm-text mt-4 mb-2">Envoyer une image</h3>
-            <pre class="bg-[#F5F3EE] rounded-xl p-4 text-xs font-mono text-warm-text overflow-x-auto"><span class="text-green-600">POST</span> /api/v1/messages
-&#123;
-    "to": "22890123456",
-    "text": "Description",
-    "type": "image",
-    "mediaUrl": "https://exemple.com/photo.jpg"
-&#125;</pre>
-        </section>
-
-        <section id="interactive" class="mb-10">
-            <h2 class="text-lg font-semibold text-warm-text mb-3">Boutons interactifs</h2>
-            <p class="text-sm text-warm-muted mb-3">
-                Ajoutez jusqu'à 3 boutons cliquables à vos messages. Supporte 4 types : réponse rapide, lien URL, appel et copie.
-            </p>
-
-            <h3 class="text-sm font-medium text-warm-text mt-4 mb-2">Types de boutons</h3>
-            <div class="bg-white border border-warm-border rounded-xl overflow-hidden text-sm mb-4">
-                <table class="w-full">
-                    <thead>
-                        <tr class="bg-[#F5F3EE] text-xs text-warm-muted uppercase">
-                            <th class="text-left px-4 py-2">Type</th>
-                            <th class="text-left px-4 py-2">Champs</th>
-                            <th class="text-left px-4 py-2">Action</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-warm-border">
-                        <tr>
-                            <td class="px-4 py-2 font-mono text-xs text-forest">quick_reply</td>
-                            <td class="px-4 py-2 text-xs text-warm-muted"><code>id</code>, <code>text</code></td>
-                            <td class="px-4 py-2 text-xs text-warm-muted">Envoie une réponse avec l'id</td>
-                        </tr>
-                        <tr>
-                            <td class="px-4 py-2 font-mono text-xs text-forest">cta_url</td>
-                            <td class="px-4 py-2 text-xs text-warm-muted"><code>text</code>, <code>url</code></td>
-                            <td class="px-4 py-2 text-xs text-warm-muted">Ouvre un lien externe</td>
-                        </tr>
-                        <tr>
-                            <td class="px-4 py-2 font-mono text-xs text-forest">cta_call</td>
-                            <td class="px-4 py-2 text-xs text-warm-muted"><code>text</code>, <code>phoneNumber</code></td>
-                            <td class="px-4 py-2 text-xs text-warm-muted">Lance un appel téléphonique</td>
-                        </tr>
-                        <tr>
-                            <td class="px-4 py-2 font-mono text-xs text-forest">cta_copy</td>
-                            <td class="px-4 py-2 text-xs text-warm-muted"><code>text</code>, <code>copyCode</code></td>
-                            <td class="px-4 py-2 text-xs text-warm-muted">Copie un texte dans le presse-papier</td>
-                        </tr>
+            <section id="erreurs" class="space-y-3 scroll-mt-20">
+                <h2 class="text-lg font-semibold">Erreurs & limites</h2>
+                <p>Les erreurs ont la forme <code class="kbd">{`{ "error": "message", "code": "CODE", "details": [...] }`}</code>.</p>
+                <table class="w-full text-sm">
+                    <tbody>
+                        <tr><td class="td font-mono">400</td><td class="td">Requête invalide (détails par champ dans <code class="kbd">details</code>)</td></tr>
+                        <tr><td class="td font-mono">401 / 403</td><td class="td">Clé absente, invalide, expirée, ou tenant suspendu</td></tr>
+                        <tr><td class="td font-mono">404</td><td class="td">Ressource introuvable (ou appartenant à un autre tenant)</td></tr>
+                        <tr><td class="td font-mono">409</td><td class="td">Conflit (ex : message déjà envoyé, limite de sessions)</td></tr>
+                        <tr><td class="td font-mono">429</td><td class="td">Trop de requêtes (en-têtes <code class="kbd">x-ratelimit-*</code>)</td></tr>
+                        <tr><td class="td font-mono">503</td><td class="td">Aucune session WhatsApp connectée pour envoyer</td></tr>
                     </tbody>
                 </table>
-            </div>
-
-            <h3 class="text-sm font-medium text-warm-text mt-4 mb-2">Exemple : Réponse rapide + Lien</h3>
-            <pre class="bg-[#F5F3EE] rounded-xl p-4 text-xs font-mono text-warm-text overflow-x-auto"><span class="text-green-600">POST</span> /api/v1/messages
-&#123;
-    "to": "22890123456",
-    "text": "Bienvenue sur notre service !",
-    "footer": "Choisissez une option :",
-    "buttons": [
-        &#123; "type": "quick_reply", "id": "help", "text": "Aide" &#125;,
-        &#123; "type": "cta_url", "text": "Site web", "url": "https://exemple.com" &#125;,
-        &#123; "type": "cta_call", "text": "Appeler", "phoneNumber": "+22890123456" &#125;
-    ]
-&#125;</pre>
-
-            <p class="text-sm text-warm-muted mt-3">
-                Lorsque l'utilisateur clique sur un bouton de type <code class="text-forest font-mono text-xs bg-moss-light px-1.5 py-0.5 rounded">quick_reply</code>, votre webhook recevra un événement <code class="text-forest font-mono text-xs bg-moss-light px-1.5 py-0.5 rounded">message.received</code> contenant le <code class="text-forest font-mono text-xs bg-moss-light px-1.5 py-0.5 rounded">selectedButtonId</code> dans les métadonnées.
-            </p>
-            <div class="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-xs text-amber-800 mt-2">
-                <strong>Note :</strong> Les boutons interactifs nécessitent un <strong>compte WhatsApp Business</strong>. Sur un compte personnel, le message est livré mais les boutons ne sont pas affichés.
-            </div>
-            <p class="text-sm text-warm-muted mt-2">
-                <strong>Limites :</strong> 3 boutons maximum, 20 caractères par texte.
-            </p>
-        </section>
-
-        <section id="broadcast" class="mb-10">
-            <h2 class="text-lg font-semibold text-warm-text mb-3">Diffusion (Broadcast)</h2>
-            <p class="text-sm text-warm-muted mb-3">
-                Envoyez un même message à plusieurs destinataires en une seule requête.
-            </p>
-            <pre class="bg-[#F5F3EE] rounded-xl p-4 text-xs font-mono text-warm-text overflow-x-auto"><span class="text-green-600">POST</span> /api/v1/messages/broadcast
-&#123;
-    "to": ["22890123456", "22898765432"],
-    "text": "Message diffusé",
-    "sessionId": "mon-session" <span class="text-warm-muted">// optionnel</span>
-&#125;</pre>
-            <div class="bg-[#F5F3EE] rounded-xl p-4 mt-2 text-xs font-mono text-warm-text overflow-x-auto"><span class="text-warm-muted">// Réponse (200)</span>
-&#123;
-    "success": true,
-    "broadcastId": "uuid",
-    "total": 2,
-    "status": "queued"
-&#125;</div>
-        </section>
-
-        <section id="scheduled" class="mb-10">
-            <h2 class="text-lg font-semibold text-warm-text mb-3">Messages programmés</h2>
-            <p class="text-sm text-warm-muted mb-3">
-                Planifiez l'envoi d'un message à une date ultérieure en ajoutant le champ <code class="text-forest font-mono text-xs bg-moss-light px-1.5 py-0.5 rounded">scheduledAt</code> (format ISO 8601).
-            </p>
-            <pre class="bg-[#F5F3EE] rounded-xl p-4 text-xs font-mono text-warm-text overflow-x-auto"><span class="text-green-600">POST</span> /api/v1/messages
-&#123;
-    "to": "22890123456",
-    "text": "Message programmé",
-    "scheduledAt": "2026-07-06T14:30:00.000Z"
-&#125;</pre>
-
-            <h3 class="text-sm font-medium text-warm-text mt-4 mb-2">Lister les programmations</h3>
-            <pre class="bg-[#F5F3EE] rounded-xl p-4 text-xs font-mono text-warm-text overflow-x-auto"><span class="text-blue-600">GET</span> /api/v1/messages/scheduled</pre>
-
-            <h3 class="text-sm font-medium text-warm-text mt-4 mb-2">Annuler une programmation</h3>
-            <pre class="bg-[#F5F3EE] rounded-xl p-4 text-xs font-mono text-warm-text overflow-x-auto"><span class="text-red-600">DELETE</span> /api/v1/messages/scheduled/:id</pre>
-        </section>
-
-        <section id="contacts" class="mb-10">
-            <h2 class="text-lg font-semibold text-warm-text mb-3">Contacts</h2>
-            <p class="text-sm text-warm-muted mb-3">
-                Gérez un carnet d'adresses pour éviter de saisir les numéros manuellement.
-            </p>
-
-            <h3 class="text-sm font-medium text-warm-text mt-4 mb-2">Créer un contact</h3>
-            <pre class="bg-[#F5F3EE] rounded-xl p-4 text-xs font-mono text-warm-text overflow-x-auto"><span class="text-green-600">POST</span> /api/v1/contacts
-&#123; "name": "Jean Dupont", "phone": "22890123456" &#125;</pre>
-
-            <h3 class="text-sm font-medium text-warm-text mt-4 mb-2">Lister les contacts</h3>
-            <pre class="bg-[#F5F3EE] rounded-xl p-4 text-xs font-mono text-warm-text overflow-x-auto"><span class="text-blue-600">GET</span> /api/v1/contacts</pre>
-
-            <h3 class="text-sm font-medium text-warm-text mt-4 mb-2">Rechercher</h3>
-            <pre class="bg-[#F5F3EE] rounded-xl p-4 text-xs font-mono text-warm-text overflow-x-auto"><span class="text-blue-600">GET</span> /api/v1/contacts/search?q=jean</pre>
-
-            <h3 class="text-sm font-medium text-warm-text mt-4 mb-2">Supprimer</h3>
-            <pre class="bg-[#F5F3EE] rounded-xl p-4 text-xs font-mono text-warm-text overflow-x-auto"><span class="text-red-600">DELETE</span> /api/v1/contacts/:id</pre>
-        </section>
-
-        <section id="webhooks" class="mb-10">
-            <h2 class="text-lg font-semibold text-warm-text mb-3">Webhooks</h2>
-            <p class="text-sm text-warm-muted mb-3">
-                Recevez les événements WhatsApp en temps réel sur votre serveur.
-            </p>
-
-            <h3 class="text-sm font-medium text-warm-text mt-4 mb-2">Événements disponibles</h3>
-            <div class="bg-white border border-warm-border rounded-xl overflow-hidden text-sm">
-                <table class="w-full">
-                    <thead>
-                        <tr class="bg-[#F5F3EE] text-xs text-warm-muted uppercase">
-                            <th class="text-left px-4 py-2">Événement</th>
-                            <th class="text-left px-4 py-2">Description</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-warm-border">
-                        <tr><td class="px-4 py-2 font-mono text-xs text-forest">message.received</td><td class="px-4 py-2 text-xs text-warm-muted">Message entrant</td></tr>
-                        <tr><td class="px-4 py-2 font-mono text-xs text-forest">message.sent</td><td class="px-4 py-2 text-xs text-warm-muted">Message envoyé</td></tr>
-                        <tr><td class="px-4 py-2 font-mono text-xs text-forest">session.status</td><td class="px-4 py-2 text-xs text-warm-muted">Changement de statut session</td></tr>
-                    </tbody>
-                </table>
-            </div>
-
-            <h3 class="text-sm font-medium text-warm-text mt-4 mb-2">Créer un webhook</h3>
-            <pre class="bg-[#F5F3EE] rounded-xl p-4 text-xs font-mono text-warm-text overflow-x-auto"><span class="text-green-600">POST</span> /api/v1/webhooks
-&#123;
-    "url": "https://mon-serveur.com/webhook",
-    "events": ["message.received", "message.sent", "session.status"],
-    "secret": "mon-secret" <span class="text-warm-muted">// optionnel</span>
-&#125;</pre>
-
-            <h3 class="text-sm font-medium text-warm-text mt-4 mb-2">Payload d'exemple</h3>
-            <pre class="bg-[#F5F3EE] rounded-xl p-4 text-xs font-mono text-warm-text overflow-x-auto">&#123;
-    "event": "message.received",
-    "tenantId": "tenant-uuid",
-    "data": &#123;
-        "from": "22890123456",
-        "text": "Bonjour",
-        "messageId": "whatsapp-id",
-        "timestamp": 1689000000
-    &#125;,
-    "sentAt": "2026-07-05T12:00:00.000Z"
-&#125;</pre>
-        </section>
-
-        <div class="border-t border-warm-border pt-6 text-center text-xs text-warm-muted">
-            <p>WhatsApp Service &mdash; Documentation API</p>
-        </div>
+            </section>
+        </article>
     </div>
 </div>

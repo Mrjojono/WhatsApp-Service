@@ -1,598 +1,221 @@
 <script lang="ts">
-    import { onMount } from "svelte";
-    import {
-        sendMessage,
-        listMessages,
-        listIncomingMessages,
-        listSessions,
-        sendScheduledMessage,
-        broadcastMessage,
-        listScheduledMessages,
-        cancelScheduledMessage,
-        listContacts,
-    } from "$lib/api";
-    import { addToast } from "$lib/stores";
-    import {
-        RefreshCw,
-        Inbox,
-        Send,
-        Contact,
-        Clock,
-        Users,
-        Calendar,
-        Plus,
-        User,
-        Search,
-    } from "lucide-svelte";
-    import Pagination from "$lib/components/Pagination.svelte";
-    import MessageList from "$lib/components/MessageList.svelte";
+    import { base } from "$app/paths";
+    import { page as pageState } from "$app/state";
+    import { ArrowDownLeft, ArrowUpRight, Ban, MessageSquare, Radio, RefreshCw, RotateCcw, Search, Send } from "lucide-svelte";
+    import { api } from "$lib/api";
+    import { confirm, live, toast, toastError } from "$lib/stores.svelte";
+    import { dateTime, MESSAGE_TYPES, messagePreview, phone, relative } from "$lib/format";
+    import type { Message } from "$lib/types";
+    import Badge from "$lib/components/Badge.svelte";
+    import Composer from "$lib/components/Composer.svelte";
     import Drawer from "$lib/components/Drawer.svelte";
+    import EmptyState from "$lib/components/EmptyState.svelte";
+    import MediaPreview from "$lib/components/MediaPreview.svelte";
+    import Pagination from "$lib/components/Pagination.svelte";
 
-    let to = $state("");
-    let text = $state("");
-    let sending = $state(false);
-    let messages = $state<any[]>([]);
-    let loading = $state(true);
-    let page = $state(1);
-    let totalPages = $state(1);
+    type Tab = "all" | "outgoing" | "incoming" | "scheduled" | "failed";
+    const initialStatus = pageState.url.searchParams.get("status");
+    let tab = $state<Tab>(initialStatus === "failed" ? "failed" : initialStatus === "scheduled" ? "scheduled" : "all");
+    let q = $state("");
+    let p = $state(1);
+    let data = $state<{ messages: Message[]; total: number; totalPages: number } | null>(null);
+    let detail = $state<Message | null>(null);
+    let broadcast = $state<{ total: number; byStatus: Record<string, number> } | null>(null);
+    let compose = $state<"single" | "broadcast" | null>(null);
 
-    let sessions = $state<any[]>([]);
-    let selectedSession = $state("");
-    let tab = $state<"outgoing" | "incoming" | "scheduled">("outgoing");
+    const tabs: Array<{ id: Tab; label: string }> = [
+        { id: "all", label: "Tous" },
+        { id: "outgoing", label: "Envoyés" },
+        { id: "incoming", label: "Reçus" },
+        { id: "scheduled", label: "Programmés" },
+        { id: "failed", label: "Échecs" },
+    ];
 
-    // Drawer composition
-    let drawerOpen = $state(false);
-    let composeMode = $state<"simple" | "broadcast">("simple");
+    async function load() {
+        try {
+            data = await api.messages.list({
+                page: p,
+                limit: 25,
+                q: q || undefined,
+                direction: tab === "outgoing" || tab === "incoming" ? tab : undefined,
+                status: tab === "scheduled" ? "scheduled" : tab === "failed" ? "failed" : tab === "all" ? undefined : undefined,
+            });
+        } catch (e) {
+            toastError(e);
+        }
+    }
 
-    // Schedule
-    let scheduledAt = $state("");
-    let showSchedule = $state(false);
-
-    // Broadcast
-    let broadcastNumbers = $state("");
-
-    // Inline contact search (within drawer, no second drawer)
-    let allContacts = $state<any[]>([]);
-    let contactSearch = $state("");
-    let showContactSearch = $state(false);
-    let contactLoadError = $state(false);
-
-    onMount(async () => {
-        await loadSessions();
-        refresh();
+    let timer: ReturnType<typeof setTimeout>;
+    $effect(() => {
+        void tab;
+        void p;
+        void q;
+        clearTimeout(timer);
+        timer = setTimeout(load, 200);
     });
+    $effect(() => live.on((e) => e.event.startsWith("message.") && load()));
 
-    async function loadSessions() {
+    async function openDetail(m: Message) {
+        detail = m;
+        broadcast = null;
+        if (m.broadcastId) broadcast = await api.messages.broadcastSummary(m.broadcastId).catch(() => null);
+    }
+
+    async function cancel(m: Message) {
+        const ok = await confirm({ title: "Annuler ce message ?", message: "Il ne sera pas envoyé.", confirmLabel: "Annuler le message", danger: true });
+        if (!ok) return;
         try {
-            const res = await listSessions();
-            sessions = res.sessions;
-            if (!selectedSession) {
-                const connected = sessions.find(
-                    (s: any) => s.status === "connected",
-                );
-                if (connected) selectedSession = connected.sessionId;
-            }
-        } catch {
-            /* pas de sessions */
+            detail = (await api.messages.cancel(m.id)).message;
+            toast("Message annulé", "success");
+            load();
+        } catch (e) {
+            toastError(e);
         }
     }
 
-    async function refresh() {
-        loading = true;
+    async function retry(m: Message) {
         try {
-            if (tab === "scheduled") {
-                const res = await listScheduledMessages(page);
-                messages = res.messages;
-                totalPages = res.totalPages;
-            } else {
-                const fn =
-                    tab === "incoming" ? listIncomingMessages : listMessages;
-                const res = await fn(page);
-                messages = res.messages;
-                totalPages = res.totalPages;
-            }
-        } catch (e: any) {
-            addToast(e.message, "error");
-        }
-        loading = false;
-    }
-
-    function switchTab(t: "outgoing" | "incoming" | "scheduled") {
-        tab = t;
-        page = 1;
-        refresh();
-    }
-
-    function openDrawer() {
-        composeMode = "simple";
-        to = "";
-        text = "";
-        broadcastNumbers = "";
-        scheduledAt = "";
-        showSchedule = false;
-        showContactSearch = false;
-        contactSearch = "";
-        drawerOpen = true;
-    }
-
-    async function loadAllContacts() {
-        contactLoadError = false;
-        try {
-            const res = await listContacts();
-            allContacts = res.contacts;
-        } catch {
-            allContacts = [];
-            contactLoadError = true;
+            detail = (await api.messages.retry(m.id)).message;
+            toast("Message relancé", "success");
+            load();
+        } catch (e) {
+            toastError(e);
         }
     }
 
-    function toggleContactSearch() {
-        if (allContacts.length === 0 && !contactLoadError) loadAllContacts();
-        showContactSearch = !showContactSearch;
-        if (showContactSearch) contactSearch = "";
-    }
-
-    let filteredContacts = $derived(
-        contactSearch
-            ? allContacts.filter(
-                  (c) =>
-                      c.name
-                          .toLowerCase()
-                          .includes(contactSearch.toLowerCase()) ||
-                      c.phone.includes(contactSearch),
-              )
-            : allContacts,
-    );
-
-    function addContact(c: any) {
-        if (composeMode === "broadcast") {
-            broadcastNumbers = broadcastNumbers
-                ? broadcastNumbers + "\n" + c.phone
-                : c.phone;
-        } else {
-            to = c.phone;
-        }
-        showContactSearch = false;
-        contactSearch = "";
-    }
-
-    function onBroadcastContactPick(name: string, phone: string) {
-        broadcastNumbers = broadcastNumbers
-            ? broadcastNumbers + "\n" + phone
-            : phone;
-    }
-
-    async function handleSend() {
-        const phone = to.replace(/[^0-9]/g, "");
-        if (!phone || !text.trim()) {
-            addToast("Numero et texte requis", "error");
-            return;
-        }
-        sending = true;
-        const sessionId = selectedSession || undefined;
-        try {
-            if (showSchedule && scheduledAt) {
-                await sendScheduledMessage(
-                    phone,
-                    text.trim(),
-                    new Date(scheduledAt).toISOString(),
-                    undefined,
-                    undefined,
-                    sessionId,
-                );
-                addToast("Message programme", "success");
-            } else {
-                await sendMessage(
-                    phone,
-                    text.trim(),
-                    undefined,
-                    undefined,
-                    sessionId,
-                );
-                addToast("Message mis en file d'attente", "success");
-            }
-            text = "";
-            to = "";
-            scheduledAt = "";
-            showSchedule = false;
-            broadcastNumbers = "";
-            drawerOpen = false;
-            await refresh();
-        } catch (e: any) {
-            addToast(e.message, "error");
-        }
-        sending = false;
-    }
-
-    async function handleBroadcast() {
-        const numbers = broadcastNumbers
-            .split("\n")
-            .map((n) => n.trim().replace(/[^0-9]/g, ""))
-            .filter(Boolean);
-        if (numbers.length === 0 || !text.trim()) {
-            addToast("Ajoutez au moins un numero et un texte", "error");
-            return;
-        }
-        sending = true;
-        const sessionId = selectedSession || undefined;
-        try {
-            const scheduledIso =
-                showSchedule && scheduledAt
-                    ? new Date(scheduledAt).toISOString()
-                    : undefined;
-            await broadcastMessage(
-                numbers,
-                text.trim(),
-                scheduledIso,
-                undefined,
-                undefined,
-                sessionId,
-            );
-            addToast(
-                `Diffusion envoyee a ${numbers.length} destinataire(s)`,
-                "success",
-            );
-            text = "";
-            broadcastNumbers = "";
-            scheduledAt = "";
-            showSchedule = false;
-            drawerOpen = false;
-            await refresh();
-        } catch (e: any) {
-            addToast(e.message, "error");
-        }
-        sending = false;
-    }
-
-    async function handleCancel(id: string) {
-        try {
-            await cancelScheduledMessage(id);
-            addToast("Message programme annule", "info");
-            await refresh();
-        } catch (e: any) {
-            addToast(e.message, "error");
-        }
-    }
-
-    function goToPage(p: number) {
-        page = p;
-        refresh();
-    }
-
-    function minDateTime(): string {
-        const now = new Date();
-        now.setMinutes(now.getMinutes() + 5);
-        return now.toISOString().slice(0, 16);
+    async function cancelBroadcast(id: string) {
+        const ok = await confirm({ title: "Annuler la diffusion ?", message: "Les envois pas encore partis seront annulés.", danger: true, confirmLabel: "Annuler les envois" });
+        if (!ok) return;
+        const res = await api.messages.cancelBroadcast(id).catch(toastError);
+        if (res) toast(`${res.cancelled} envoi(s) annulé(s)`, "success");
+        load();
     }
 </script>
 
-<div class="w-full">
-    <div class="flex items-center justify-between mb-6">
+<div class="p-4 lg:p-6 max-w-7xl mx-auto space-y-5">
+    <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
-            <h2 class="text-lg font-semibold text-warm-text">Messages</h2>
-            <p class="text-sm text-warm-muted mt-0.5">
-                Consultez l'historique et composez de nouveaux messages
-            </p>
+            <h1 class="page-title">Messages</h1>
+            <p class="page-sub">Historique complet, envois programmés et échecs.</p>
         </div>
-        <button
-            onclick={openDrawer}
-            class="flex items-center gap-2 px-4 py-2.5 bg-forest text-white text-sm font-medium rounded-lg hover:bg-sage transition-colors"
-        >
-            <Plus class="w-4 h-4" />
-            Nouveau message
-        </button>
+        <div class="flex gap-2">
+            <button class="btn-secondary" onclick={() => (compose = "broadcast")}><Radio class="w-4 h-4" />Diffusion</button>
+            <button class="btn-primary" onclick={() => (compose = "single")}><Send class="w-4 h-4" />Nouveau message</button>
+        </div>
     </div>
 
-    <!-- Drawer: composition unique -->
-    <Drawer
-        open={drawerOpen}
-        title="Nouveau message"
-        onClose={() => (drawerOpen = false)}
-    >
-        <div class="space-y-4">
-            <!-- Session -->
-            <div>
-                <label
-                    for="session-drawer"
-                    class="block text-xs text-warm-muted mb-1.5">Session</label
-                >
-                <select
-                    id="session-drawer"
-                    bind:value={selectedSession}
-                    class="w-full px-3.5 py-2.5 border border-warm-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sage/30 focus:border-sage bg-white"
-                >
-                    <option value="">Auto (premiere connectee)</option>
-                    {#each sessions as s}
-                        <option
-                            value={s.sessionId}
-                            disabled={s.status !== "connected"}
-                        >
-                            {s.sessionId} ({s.status === "connected"
-                                ? "OK"
-                                : s.status === "connecting"
-                                  ? "..."
-                                  : "X"})
-                        </option>
-                    {/each}
-                </select>
-            </div>
-
-            <!-- Mode: Simple / Diffusion -->
-            <div>
-                <label class="block text-xs text-warm-muted mb-2"
-                    >Type d'envoi</label
-                >
-                <div class="flex gap-2">
-                    <button
-                        onclick={() => {
-                            composeMode = "simple";
-                            broadcastNumbers = "";
-                        }}
-                        class="flex-1 px-3 py-2 text-xs font-medium rounded-lg border transition-colors {composeMode ===
-                        'simple'
-                            ? 'bg-forest text-white border-forest'
-                            : 'border-warm-border text-warm-muted hover:text-warm-text'}"
-                    >
-                        <Send class="w-3 h-3 inline mr-1" />
-                        Simple
-                    </button>
-                    <button
-                        onclick={() => {
-                            composeMode = "broadcast";
-                            if (!broadcastNumbers) broadcastNumbers = to;
-                        }}
-                        class="flex-1 px-3 py-2 text-xs font-medium rounded-lg border transition-colors {composeMode ===
-                        'broadcast'
-                            ? 'bg-forest text-white border-forest'
-                            : 'border-warm-border text-warm-muted hover:text-warm-text'}"
-                    >
-                        <Users class="w-3 h-3 inline mr-1" />
-                        Diffusion
-                    </button>
-                </div>
-            </div>
-
-            <!-- Destinataire -->
-            {#if composeMode === "simple"}
-                <div>
-                    <label class="block text-xs text-warm-muted mb-1.5"
-                        >Destinataire</label
-                    >
-                    <div class="flex gap-2">
-                        <input
-                            type="tel"
-                            bind:value={to}
-                            placeholder="22890123456"
-                            class="flex-1 px-3.5 py-2.5 border border-warm-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sage/30 focus:border-sage bg-white"
-                        />
-                        <button
-                            onclick={toggleContactSearch}
-                            class="flex items-center gap-1.5 px-3 py-2 text-xs text-warm-muted border border-warm-border rounded-lg hover:bg-[#F5F3EE] transition-colors shrink-0"
-                            title="Parcourir les contacts"
-                        >
-                            <User class="w-3.5 h-3.5" />
-                            <span class="hidden sm:inline">Carnet</span>
-                        </button>
-                    </div>
-                </div>
-            {:else}
-                <div>
-                    <label class="block text-xs text-warm-muted mb-1.5"
-                        >Destinataires (un par ligne)</label
-                    >
-                    <textarea
-                        bind:value={broadcastNumbers}
-                        placeholder="22890123456&#10;22898765432"
-                        rows="4"
-                        class="w-full px-3.5 py-2.5 border border-warm-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sage/30 focus:border-sage bg-white resize-none font-mono"
-                    ></textarea>
-                    <button
-                        onclick={toggleContactSearch}
-                        class="mt-2 flex items-center gap-1.5 px-3 py-1.5 text-xs text-warm-muted border border-warm-border rounded-lg hover:bg-[#F5F3EE] transition-colors"
-                    >
-                        <Contact class="w-3 h-3" />
-                        Ajouter depuis le carnet
-                    </button>
-                </div>
-            {/if}
-
-            <!-- Contact search inline (no second drawer) -->
-            {#if showContactSearch}
-                <div class="bg-[#F5F3EE] rounded-lg p-3 space-y-2">
-                    <div class="relative">
-                        <Search
-                            class="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-warm-muted pointer-events-none"
-                        />
-                        <input
-                            type="text"
-                            bind:value={contactSearch}
-                            placeholder="Chercher un contact..."
-                            class="w-full pl-9 pr-3 py-2 border border-warm-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sage/30 focus:border-sage bg-white"
-                        />
-                    </div>
-                    {#if filteredContacts.length === 0}
-                        <p class="text-xs text-warm-muted text-center py-4">
-                            {contactSearch
-                                ? "Aucun contact trouve"
-                                : "Aucun contact enregistre"}
-                        </p>
-                    {:else}
-                        <div class="max-h-40 overflow-y-auto space-y-1">
-                            {#each filteredContacts as c}
-                                <button
-                                    onclick={() => addContact(c)}
-                                    class="w-full flex items-center gap-2 px-2 py-2 text-sm text-left hover:bg-white rounded-lg transition-colors"
-                                >
-                                    <div
-                                        class="w-7 h-7 rounded-full bg-sage/20 flex items-center justify-center shrink-0"
-                                    >
-                                        <User class="w-3.5 h-3.5 text-sage" />
-                                    </div>
-                                    <div class="min-w-0 flex-1">
-                                        <p
-                                            class="text-xs font-medium text-warm-text truncate"
-                                        >
-                                            {c.name}
-                                        </p>
-                                        <p class="text-[11px] text-warm-muted">
-                                            +{c.phone}
-                                        </p>
-                                    </div>
-                                </button>
-                            {/each}
-                        </div>
-                    {/if}
-                </div>
-            {/if}
-
-            <!-- Texte du message -->
-            <div>
-                <label
-                    for="content"
-                    class="block text-xs text-warm-muted mb-1.5">Message</label
-                >
-                <textarea
-                    name="content"
-                    bind:value={text}
-                    placeholder="Votre message..."
-                    rows="4"
-                    class="w-full px-3.5 py-2.5 border border-warm-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sage/30 focus:border-sage bg-white resize-none"
-                ></textarea>
-            </div>
-
-            <!-- Programmation -->
-            <div>
-                <label
-                    class="flex items-center gap-2 text-sm text-warm-text cursor-pointer"
-                >
-                    <input
-                        type="checkbox"
-                        bind:checked={showSchedule}
-                        class="rounded border-warm-border text-sage focus:ring-sage/30"
-                    />
-                    <Clock class="w-3.5 h-3.5 text-warm-muted" />
-                    Programmer l'envoi
-                </label>
-                {#if showSchedule}
-                    <div class="mt-2 flex items-center gap-2">
-                        <Calendar class="w-4 h-4 text-warm-muted shrink-0" />
-                        <input
-                            type="datetime-local"
-                            bind:value={scheduledAt}
-                            min={minDateTime()}
-                            class="flex-1 px-3.5 py-2 border border-warm-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sage/30 focus:border-sage bg-white"
-                        />
-                    </div>
-                {/if}
-            </div>
-
-            <!-- Bouton d'envoi -->
-            <button
-                onclick={composeMode === "broadcast"
-                    ? handleBroadcast
-                    : handleSend}
-                disabled={sending ||
-                    !text.trim() ||
-                    (composeMode === "broadcast" && !broadcastNumbers.trim()) ||
-                    (composeMode !== "broadcast" && !to.trim())}
-                class="w-full px-5 py-2.5 bg-forest text-white text-sm font-medium rounded-lg hover:bg-sage disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-            >
-                {sending
-                    ? "Envoi en cours..."
-                    : composeMode === "broadcast"
-                      ? "Diffuser le message"
-                      : showSchedule
-                        ? "Programmer"
-                        : "Envoyer"}
-            </button>
+    <div class="flex flex-wrap items-center gap-3">
+        <div class="flex gap-1 p-1 bg-subtle rounded-lg overflow-x-auto">
+            {#each tabs as t}
+                <button class="tab {tab === t.id ? 'tab-active' : ''}" onclick={() => { tab = t.id; p = 1; }}>{t.label}</button>
+            {/each}
         </div>
-    </Drawer>
-
-    <!-- Message history (primary content) -->
-    <div class="bg-white rounded-xl border border-warm-border">
-        <div
-            class="px-5 py-3 border-b border-warm-border flex items-center justify-between"
-        >
-            <div class="flex items-center gap-1">
-                <button
-                    onclick={() => switchTab("outgoing")}
-                    class="px-3 py-1.5 text-xs font-medium rounded-lg transition-colors {tab ===
-                    'outgoing'
-                        ? 'bg-forest text-white'
-                        : 'text-warm-muted hover:text-warm-text'}"
-                    ><Send class="w-3 h-3 inline mr-1" />Envoyes</button
-                >
-                <button
-                    onclick={() => switchTab("incoming")}
-                    class="px-3 py-1.5 text-xs font-medium rounded-lg transition-colors {tab ===
-                    'incoming'
-                        ? 'bg-forest text-white'
-                        : 'text-warm-muted hover:text-warm-text'}"
-                    ><Inbox class="w-3 h-3 inline mr-1" />Recus</button
-                >
-                <button
-                    onclick={() => switchTab("scheduled")}
-                    class="px-3 py-1.5 text-xs font-medium rounded-lg transition-colors {tab ===
-                    'scheduled'
-                        ? 'bg-forest text-white'
-                        : 'text-warm-muted hover:text-warm-text'}"
-                    ><Clock class="w-3 h-3 inline mr-1" />Programmes</button
-                >
-            </div>
-            <button
-                onclick={refresh}
-                class="text-xs text-warm-muted hover:text-warm-text"
-            >
-                <RefreshCw class="w-3.5 h-3.5 inline" />
-            </button>
+        <div class="relative flex-1 min-w-48 max-w-sm">
+            <Search class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-warm-muted" />
+            <input class="input pl-9" placeholder="Rechercher dans le texte" bind:value={q} oninput={() => (p = 1)} />
         </div>
+        <button class="icon-btn" onclick={load} aria-label="Rafraîchir"><RefreshCw class="w-4 h-4" /></button>
+    </div>
 
-        {#if tab === "scheduled"}
-            <div class="divide-y divide-warm-border">
-                {#if loading}
-                    <div class="p-8 text-center text-sm text-warm-muted">
-                        Chargement...
-                    </div>
-                {:else if messages.length === 0}
-                    <div class="p-8 text-center text-sm text-warm-muted">
-                        Aucun message programme
-                    </div>
-                {:else}
-                    {#each messages as m}
-                        <div
-                            class="px-5 py-3.5 flex items-center justify-between"
-                        >
-                            <div class="min-w-0 flex-1">
-                                <p class="text-sm text-warm-text truncate">
-                                    {m.body}
-                                </p>
-                                <p class="text-xs text-warm-muted mt-0.5">
-                                    Vers +{m.to}
-                                    {#if m.scheduledAt}&middot; {new Date(
-                                            m.scheduledAt,
-                                        ).toLocaleString("fr-FR")}{/if}
-                                    {#if m.broadcastId}&middot; Diffusion{/if}
-                                </p>
-                            </div>
-                            <button
-                                onclick={() => handleCancel(m.id)}
-                                class="flex items-center gap-1 px-3 py-1.5 text-xs text-red-600 hover:bg-red-50 rounded-lg transition-colors shrink-0 ml-3"
-                                ><X class="w-3 h-3" />Annuler</button
-                            >
-                        </div>
-                    {/each}
-                {/if}
-            </div>
-            <Pagination {page} {totalPages} onPageChange={goToPage} />
+    <div class="card overflow-hidden">
+        {#if data && data.messages.length === 0}
+            <EmptyState icon={MessageSquare} title="Aucun message" text={q ? "Aucun message ne correspond à la recherche." : "Rien à afficher dans cet onglet."} />
         {:else}
-            <MessageList
-                {messages}
-                {loading}
-                emptyText={tab === "incoming"
-                    ? "Aucun message recu"
-                    : "Aucun message envoye"}
-            />
-            <Pagination {page} {totalPages} onPageChange={goToPage} />
+            <div class="overflow-x-auto">
+                <table class="w-full">
+                    <thead>
+                        <tr>
+                            <th class="th w-8"></th>
+                            <th class="th">Correspondant</th>
+                            <th class="th">Message</th>
+                            <th class="th hidden md:table-cell">Type</th>
+                            <th class="th">Statut</th>
+                            <th class="th text-right">{tab === "scheduled" ? "Prévu" : "Date"}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {#each data?.messages ?? [] as m (m.id)}
+                            <tr class="hover:bg-subtle/50 cursor-pointer" onclick={() => openDetail(m)}>
+                                <td class="td pr-0">
+                                    {#if m.direction === "incoming"}<ArrowDownLeft class="w-4 h-4 text-info" />{:else}<ArrowUpRight class="w-4 h-4 text-forest" />{/if}
+                                </td>
+                                <td class="td">
+                                    <p class="font-medium truncate max-w-40">{m.pushName ?? phone(m.chatId)}</p>
+                                    {#if m.pushName}<p class="text-xs text-warm-muted">{phone(m.chatId)}</p>{/if}
+                                </td>
+                                <td class="td max-w-md"><p class="truncate text-warm-muted">{messagePreview(m)}</p>
+                                    {#if m.broadcastId}<span class="text-[10px] text-warm-muted inline-flex items-center gap-1"><Radio class="w-3 h-3" />diffusion</span>{/if}
+                                </td>
+                                <td class="td hidden md:table-cell text-xs text-warm-muted">{MESSAGE_TYPES[m.type] ?? m.type}</td>
+                                <td class="td"><Badge status={m.status} /></td>
+                                <td class="td text-right text-xs text-warm-muted whitespace-nowrap" title={dateTime(m.createdAt)}>
+                                    {tab === "scheduled" ? dateTime(m.scheduledAt) : relative(m.createdAt)}
+                                </td>
+                            </tr>
+                        {/each}
+                    </tbody>
+                </table>
+            </div>
+            {#if data}<Pagination page={p} totalPages={data.totalPages} total={data.total} onPageChange={(n) => (p = n)} />{/if}
         {/if}
     </div>
 </div>
+
+<Drawer open={!!detail} title="Détail du message" subtitle={detail?.id} onClose={() => (detail = null)}>
+    {#if detail}
+        <div class="space-y-5 text-sm">
+            <div class="flex items-center gap-2">
+                <Badge status={detail.status} />
+                <span class="text-xs text-warm-muted">{detail.direction === "incoming" ? "Reçu" : "Envoyé"} · {MESSAGE_TYPES[detail.type] ?? detail.type}</span>
+            </div>
+            {#if detail.error}<p class="text-xs bg-danger-soft text-danger rounded-lg px-3 py-2">{detail.error}</p>{/if}
+            {#if detail.media}<MediaPreview media={detail.media} />{/if}
+            {#if detail.body}<p class="whitespace-pre-wrap bg-subtle rounded-lg p-3">{detail.body}</p>{/if}
+
+            <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-xs">
+                <dt class="text-warm-muted">Correspondant</dt>
+                <dd><a class="text-forest hover:underline" href="{base}/inbox?chat={encodeURIComponent(detail.chatId)}">{detail.pushName ?? phone(detail.chatId)}</a></dd>
+                <dt class="text-warm-muted">Session</dt><dd class="font-mono">{detail.sessionId ?? "—"}</dd>
+                <dt class="text-warm-muted">Créé</dt><dd>{dateTime(detail.createdAt)}</dd>
+                {#if detail.scheduledAt}<dt class="text-warm-muted">Programmé</dt><dd>{dateTime(detail.scheduledAt)}</dd>{/if}
+                {#if detail.sentAt}<dt class="text-warm-muted">Envoyé</dt><dd>{dateTime(detail.sentAt)}</dd>{/if}
+                {#if detail.deliveredAt && detail.direction === "outgoing"}<dt class="text-warm-muted">Distribué</dt><dd>{dateTime(detail.deliveredAt)}</dd>{/if}
+                {#if detail.readAt}<dt class="text-warm-muted">Lu</dt><dd>{dateTime(detail.readAt)}</dd>{/if}
+                {#if detail.attempts}<dt class="text-warm-muted">Tentatives</dt><dd>{detail.attempts}</dd>{/if}
+                {#if detail.externalId}<dt class="text-warm-muted">ID WhatsApp</dt><dd class="font-mono break-all">{detail.externalId}</dd>{/if}
+            </dl>
+
+            {#if detail.payload && Object.keys(detail.payload).length}
+                <details class="text-xs">
+                    <summary class="cursor-pointer text-warm-muted">Données techniques</summary>
+                    <pre class="mt-2 bg-subtle rounded-lg p-3 overflow-x-auto">{JSON.stringify(detail.payload, null, 2)}</pre>
+                </details>
+            {/if}
+
+            {#if broadcast && detail.broadcastId}
+                <div class="card p-4">
+                    <p class="text-xs font-medium mb-2 flex items-center gap-1.5"><Radio class="w-3.5 h-3.5" />Diffusion ({broadcast.total} destinataires)</p>
+                    <div class="flex flex-wrap gap-1.5">
+                        {#each Object.entries(broadcast.byStatus) as [s, n]}<span class="flex items-center gap-1"><Badge status={s} /><span class="text-xs">{n}</span></span>{/each}
+                    </div>
+                    {#if (broadcast.byStatus.queued ?? 0) + (broadcast.byStatus.scheduled ?? 0) > 0}
+                        <button class="btn-danger btn-sm mt-3" onclick={() => cancelBroadcast(detail!.broadcastId!)}><Ban class="w-3.5 h-3.5" />Annuler les envois restants</button>
+                    {/if}
+                </div>
+            {/if}
+        </div>
+    {/if}
+    {#snippet footer()}
+        {#if detail && (detail.status === "scheduled" || detail.status === "queued")}
+            <button class="btn-danger w-full" onclick={() => cancel(detail!)}><Ban class="w-4 h-4" />Annuler l'envoi</button>
+        {:else if detail?.status === "failed" && detail.direction === "outgoing"}
+            <button class="btn-primary w-full" onclick={() => retry(detail!)}><RotateCcw class="w-4 h-4" />Relancer</button>
+        {/if}
+    {/snippet}
+</Drawer>
+
+<Drawer open={!!compose} title={compose === "broadcast" ? "Diffusion" : "Nouveau message"} subtitle={compose === "broadcast" ? "Un message personnalisé pour plusieurs destinataires" : ""} onClose={() => (compose = null)} width="max-w-lg">
+    {#if compose}
+        <Composer mode={compose} onSent={() => { compose = null; load(); }} />
+    {/if}
+</Drawer>

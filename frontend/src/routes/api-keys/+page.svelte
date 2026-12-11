@@ -1,209 +1,147 @@
 <script lang="ts">
-    import { onMount } from "svelte";
-    import { listApiKeys, createApiKey, listTenants } from "$lib/api";
-    import { isAdmin, addToast } from "$lib/stores";
-    import { goto } from "$app/navigation";
-    import { AlertTriangle, HelpCircle } from "lucide-svelte";
-    import Skeleton from "$lib/components/Skeleton.svelte";
-    import HelpDrawer from "$lib/components/HelpDrawer.svelte";
+    import { AlertTriangle, Key, Plus, Trash2 } from "lucide-svelte";
+    import { api } from "$lib/api";
+    import { auth, confirm, toast, toastError } from "$lib/stores.svelte";
+    import { dateTime, relative } from "$lib/format";
+    import type { ApiKey, Tenant } from "$lib/types";
+    import Badge from "$lib/components/Badge.svelte";
+    import CopyButton from "$lib/components/CopyButton.svelte";
+    import EmptyState from "$lib/components/EmptyState.svelte";
+    import Modal from "$lib/components/Modal.svelte";
 
-    let keys = $state<any[]>([]);
-    let tenants = $state<any[]>([]);
-    let loading = $state(true);
-    let selectedTenant = $state("");
+    let keys = $state<ApiKey[] | null>(null);
+    let showAll = $state(false);
+    let tenants = $state<Tenant[]>([]);
+    let createOpen = $state(false);
     let label = $state("");
-    let creating = $state(false);
-    let newKey = $state<string | null>(null);
-    let showHelp = $state(false);
+    let tenantId = $state("");
+    let expiresAt = $state("");
+    let created = $state<string | null>(null);
 
-    onMount(() => {
-        if (!$isAdmin) {
-            addToast("Accès admin requis - redirection vers le dashboard", "error");
-            goto("/");
-            return;
+    const adminView = $derived(auth.isAdmin && showAll);
+
+    async function load() {
+        try {
+            keys = (await api.apiKeys.list(adminView)).apiKeys;
+        } catch (e) {
+            toastError(e);
         }
-        refresh();
+    }
+    $effect(() => {
+        void adminView;
+        load();
+    });
+    $effect(() => {
+        if (auth.isAdmin) api.tenants.list().then((r) => (tenants = r.tenants.filter((t) => !t.isSystem))).catch(() => undefined);
     });
 
-    async function refresh() {
-        loading = true;
+    async function create(e: SubmitEvent) {
+        e.preventDefault();
         try {
-            const [k, t] = await Promise.all([listApiKeys(), listTenants()]);
-            keys = k.apiKeys;
-            tenants = t.tenants;
-        } catch (e: any) {
-            addToast(e.message, "error");
-        }
-        loading = false;
-    }
-
-    async function handleCreate() {
-        if (!selectedTenant) return;
-        creating = true;
-        newKey = null;
-        try {
-            const res = await createApiKey(selectedTenant, label.trim() || undefined);
-            newKey = res.apiKey;
-            addToast("Clé API générée ! Copiez-la maintenant.", "success");
+            const res = await api.apiKeys.create(label.trim(), {
+                tenantId: auth.isAdmin && tenantId ? tenantId : undefined,
+                expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
+            });
+            created = res.apiKey;
+            createOpen = false;
             label = "";
-            await refresh();
-        } catch (e: any) {
-            addToast(e.message, "error");
+            expiresAt = "";
+            load();
+        } catch (err) {
+            toastError(err);
         }
-        creating = false;
     }
 
-    async function copyKey() {
-        if (newKey) {
-            await navigator.clipboard.writeText(newKey);
-            addToast("Clé copiée !", "success");
-            newKey = null;
-        }
+    async function toggle(k: ApiKey) {
+        if (k.active && k.id === auth.me?.apiKeyId) return toast("Impossible de révoquer la clé utilisée par cette session", "error");
+        await api.apiKeys.update(k.id, { active: !k.active }, adminView).then(load).catch(toastError);
+    }
+
+    async function remove(k: ApiKey) {
+        const ok = await confirm({ title: `Supprimer la clé « ${k.label} » ?`, message: "Les applications qui l'utilisent n'auront plus accès.", danger: true, confirmLabel: "Supprimer" });
+        if (!ok) return;
+        await api.apiKeys.remove(k.id, adminView).then(() => { toast("Clé supprimée", "success"); load(); }).catch(toastError);
     }
 </script>
 
-<div class="w-full">
-    <div class="flex items-center justify-between mb-6">
+<div class="p-4 lg:p-6 max-w-6xl mx-auto space-y-5">
+    <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
-            <h2 class="text-lg font-semibold text-warm-text">Clés API</h2>
-            <p class="text-sm text-warm-muted mt-0.5">Générer et gérer les clés d'accès (admin)</p>
+            <h1 class="page-title">Clés API</h1>
+            <p class="page-sub">Une clé par application ou intégration : vous pourrez la révoquer sans impacter les autres.</p>
         </div>
-        <button
-            onclick={() => (showHelp = true)}
-            class="flex items-center gap-1.5 px-3 py-1.5 text-xs text-warm-muted hover:text-warm-text border border-warm-border rounded-lg hover:bg-white transition-colors"
-            title="Aide"
-        >
-            <HelpCircle class="w-3.5 h-3.5" />
-        </button>
+        <div class="flex items-center gap-3">
+            {#if auth.isAdmin}
+                <label class="flex items-center gap-2 text-xs text-warm-muted"><input type="checkbox" bind:checked={showAll} /> Tous les tenants</label>
+            {/if}
+            <button class="btn-primary" onclick={() => (createOpen = true)}><Plus class="w-4 h-4" />Nouvelle clé</button>
+        </div>
     </div>
 
-    <!-- Generate -->
-    <div class="bg-white rounded-xl border border-warm-border p-5 mb-6">
-        <h3 class="text-sm font-medium text-warm-text mb-4">Générer une clé</h3>
-        <div class="space-y-3">
+    {#if created}
+        <div class="card p-5 border-sage bg-moss-light/40 space-y-3">
+            <p class="text-sm font-medium flex items-center gap-2"><AlertTriangle class="w-4 h-4 text-warn" />Copiez cette clé maintenant : elle ne sera plus jamais affichée.</p>
+            <div class="flex items-center gap-2 bg-surface rounded-lg px-3 py-2 border border-warm-border">
+                <code class="text-xs flex-1 break-all">{created}</code>
+                <CopyButton value={created} label="Copier" />
+            </div>
+            <button class="text-xs text-warm-muted hover:underline" onclick={() => (created = null)}>J'ai copié la clé</button>
+        </div>
+    {/if}
+
+    <div class="card overflow-hidden">
+        {#if keys && keys.length === 0}
+            <EmptyState icon={Key} title="Aucune clé" text="Créez une clé pour appeler l'API depuis vos applications." />
+        {:else}
+            <div class="overflow-x-auto">
+                <table class="w-full">
+                    <thead><tr>
+                        <th class="th">Libellé</th><th class="th">Clé</th>
+                        {#if adminView}<th class="th">Tenant</th>{/if}
+                        <th class="th">Statut</th><th class="th">Dernière utilisation</th><th class="th hidden md:table-cell">Expire</th><th class="th w-28"></th>
+                    </tr></thead>
+                    <tbody>
+                        {#each keys ?? [] as k (k.id)}
+                            <tr>
+                                <td class="td font-medium">{k.label}{#if k.id === auth.me?.apiKeyId}<span class="ml-2 text-[10px] text-forest">(cette session)</span>{/if}</td>
+                                <td class="td font-mono text-xs text-warm-muted">{k.keyPrefix ? `${k.keyPrefix}…` : "ancienne clé"}</td>
+                                {#if adminView}<td class="td text-xs">{k.tenantName}</td>{/if}
+                                <td class="td">
+                                    {#if k.expired}<Badge label="Expirée" tone="gray" />
+                                    {:else if k.active}<Badge label="Active" tone="green" />
+                                    {:else}<Badge label="Révoquée" tone="red" />{/if}
+                                </td>
+                                <td class="td text-xs text-warm-muted" title={dateTime(k.lastUsed)}>{k.lastUsed ? relative(k.lastUsed) : "jamais"}</td>
+                                <td class="td text-xs text-warm-muted hidden md:table-cell">{k.expiresAt ? dateTime(k.expiresAt) : "—"}</td>
+                                <td class="td text-right whitespace-nowrap">
+                                    <button class="btn-ghost btn-sm" onclick={() => toggle(k)}>{k.active ? "Révoquer" : "Réactiver"}</button>
+                                    <button class="icon-btn hover:text-danger" onclick={() => remove(k)} aria-label="Supprimer"><Trash2 class="w-4 h-4" /></button>
+                                </td>
+                            </tr>
+                        {/each}
+                    </tbody>
+                </table>
+            </div>
+        {/if}
+    </div>
+</div>
+
+<Modal open={createOpen} title="Nouvelle clé API" onClose={() => (createOpen = false)}>
+    <form id="key-form" class="space-y-4" onsubmit={create}>
+        <div><label class="label" for="klabel">Libellé</label><input id="klabel" class="input" bind:value={label} required maxlength="100" placeholder="Ex : Site e-commerce, CRM…" /></div>
+        {#if auth.isAdmin}
             <div>
-                <label for="tenant-select" class="block text-xs text-warm-muted mb-1.5">Tenant</label>
-                <select
-                    id="tenant-select"
-                    bind:value={selectedTenant}
-                    class="w-full px-3.5 py-2.5 border border-warm-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sage/30 focus:border-sage bg-white"
-                >
-                    <option value="">Sélectionner un tenant...</option>
-                    {#each tenants as t}
-                        <option value={t.id}>{t.name}</option>
-                    {/each}
+                <label class="label" for="ktenant">Tenant</label>
+                <select id="ktenant" class="input" bind:value={tenantId}>
+                    <option value="">{auth.me?.tenant.name === "__admin__" ? "Administration" : auth.me?.tenant.name} (actuel)</option>
+                    {#each tenants as t}<option value={t.id}>{t.name}</option>{/each}
                 </select>
             </div>
-            <div>
-                <label for="key-label" class="block text-xs text-warm-muted mb-1.5">Label (optionnel)</label>
-                <input
-                    id="key-label"
-                    type="text"
-                    bind:value={label}
-                    placeholder="ex: luxora-prod"
-                    class="w-full px-3.5 py-2.5 border border-warm-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sage/30 focus:border-sage bg-white"
-                />
-            </div>
-            <button
-                onclick={handleCreate}
-                disabled={creating || !selectedTenant}
-                class="px-5 py-2.5 bg-forest text-white text-sm font-medium rounded-lg hover:bg-sage disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-            >
-                {creating ? "Génération..." : "Générer"}
-            </button>
-        </div>
-
-        {#if newKey}
-            <div class="mt-4 p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
-                <p class="text-sm font-medium text-yellow-800 mb-2 flex items-center gap-1.5">
-                    <AlertTriangle class="w-4 h-4" /> Nouvelle clé générée
-                </p>
-                <p class="text-xs text-yellow-700 mb-2">
-                    Copiez-la maintenant. Elle ne sera plus jamais affichée.
-                </p>
-                <div class="flex gap-2">
-                    <code class="flex-1 px-3 py-2 bg-white border border-yellow-300 rounded text-sm font-mono break-all">
-                        {newKey}
-                    </code>
-                    <button
-                        onclick={copyKey}
-                        class="px-3 py-1.5 bg-forest text-white text-xs font-medium rounded-lg hover:bg-sage transition-colors shrink-0"
-                    >
-                        Copier
-                    </button>
-                </div>
-            </div>
         {/if}
-    </div>
-
-    <!-- Keys list -->
-    <div class="bg-white rounded-xl border border-warm-border">
-        <div class="px-5 py-3 border-b border-warm-border">
-            <span class="text-sm font-medium text-warm-text">Clés ({keys.length})</span>
-        </div>
-
-        {#if loading}
-            <div class="divide-y divide-warm-border">
-                {#each { length: 3 } as _}
-                    <div class="px-5 py-3.5 flex items-center justify-between">
-                        <div class="space-y-2">
-                            <Skeleton width="120px" height="16px" />
-                            <Skeleton width="180px" height="12px" />
-                        </div>
-                        <Skeleton width="60px" height="24px" rounded="full" />
-                    </div>
-                {/each}
-            </div>
-        {:else if keys.length === 0}
-            <div class="p-8 text-center text-sm text-warm-muted">
-                Aucune clé API. Générez-en une pour un tenant ci-dessus.
-            </div>
-        {:else}
-            <div class="divide-y divide-warm-border">
-                {#each keys as k}
-                    <div class="px-5 py-3.5 flex items-center justify-between">
-                        <div>
-                            <p class="text-sm font-medium text-warm-text">{k.label || "Sans label"}</p>
-                            <p class="text-xs text-warm-muted mt-0.5">Tenant: {k.tenantName || k.tenantId}</p>
-                        </div>
-                        <div class="flex items-center gap-3 text-xs text-warm-muted">
-                            {#if k.lastUsed}
-                                <span>Dernier usage: {new Date(k.lastUsed).toLocaleDateString("fr-FR")}</span>
-                            {/if}
-                            <span
-                                class="px-2 py-1 rounded-full font-medium"
-                                class:bg-green-100={k.active}
-                                class:text-green-800={k.active}
-                                class:bg-red-100={!k.active}
-                                class:text-red-800={!k.active}
-                            >
-                                {k.active ? "Active" : "Inactive"}
-                            </span>
-                        </div>
-                    </div>
-                {/each}
-            </div>
-        {/if}
-    </div>
-
-    <HelpDrawer
-        open={showHelp}
-        title="Aide - Clés API"
-        steps={[
-            "Sélectionnez un tenant dans la liste déroulante",
-            "Ajoutez un label optionnel pour identifier la clé (ex: 'luxora-prod')",
-            "Cliquez 'Générer' pour créer la clé API",
-            "Copiez la clé immédiatement - elle ne sera plus jamais affichée",
-        ]}
-        tips={[
-            "Chaque clé est associée à un tenant spécifique",
-            "Les clés peuvent être actives ou inactives",
-            "La date de dernier usage vous permet de suivre l'utilisation des clés",
-            "Les clés commencent par 'sk_' - conservez-les en lieu sûr",
-        ]}
-        shortcuts={[
-            { key: "Ctrl+5", label: "Aller aux Clés API" },
-        ]}
-        onClose={() => (showHelp = false)}
-    />
-</div>
+        <div><label class="label" for="kexp">Expiration (optionnelle)</label><input id="kexp" type="date" class="input" bind:value={expiresAt} /></div>
+    </form>
+    {#snippet footer()}
+        <button class="btn-secondary" onclick={() => (createOpen = false)}>Annuler</button>
+        <button class="btn-primary" type="submit" form="key-form" disabled={!label.trim()}>Créer</button>
+    {/snippet}
+</Modal>

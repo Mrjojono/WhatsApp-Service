@@ -1,140 +1,173 @@
 <script lang="ts">
-    import { onMount } from "svelte";
-    import { getStats, getMyStats, listSessions, health } from "$lib/api";
-    import { isAdmin, addToast } from "$lib/stores";
-    import { Smartphone, MessageSquare, Clock, Building2, HelpCircle } from "lucide-svelte";
-    import StatCard from "$lib/components/StatCard.svelte";
+    import { base } from "$app/paths";
+    import { AlertTriangle, ArrowDownLeft, ArrowUpRight, Building2, Contact, MessageSquare, Send, Smartphone, Webhook } from "lucide-svelte";
+    import { api } from "$lib/api";
+    import { auth, live, toastError } from "$lib/stores.svelte";
+    import { messagePreview, phone, relative, STATUS } from "$lib/format";
+    import type { Message, Session, Stats } from "$lib/types";
+    import Badge from "$lib/components/Badge.svelte";
+    import BarChart from "$lib/components/BarChart.svelte";
+    import Composer from "$lib/components/Composer.svelte";
+    import Drawer from "$lib/components/Drawer.svelte";
     import Skeleton from "$lib/components/Skeleton.svelte";
-    import HelpDrawer from "$lib/components/HelpDrawer.svelte";
+    import StatCard from "$lib/components/StatCard.svelte";
 
-    let stats = $state({ tenants: 0, messages: 0, activeSessions: 0 });
-    let sessionsList = $state<any[]>([]);
-    let loading = $state(true);
-    let uptime = $state(0);
-    let showHelp = $state(false);
+    let stats = $state<Stats | null>(null);
+    let globalStats = $state<Stats | null>(null);
+    let sessions = $state<Session[]>([]);
+    let recent = $state<Message[]>([]);
+    let days = $state(14);
+    let composeOpen = $state(false);
 
-    onMount(() => refresh());
-
-    async function refresh() {
-        loading = true;
+    async function load() {
         try {
-            const [h, sess] = await Promise.all([health(), listSessions()]);
-            uptime = h.uptime;
-            sessionsList = sess.sessions;
-
-            if ($isAdmin) {
-                const s = await getStats();
-                stats = { ...s, tenants: s.tenants };
-            } else {
-                const s = await getMyStats();
-                stats = {
-                    tenants: 0,
-                    messages: s.messages,
-                    activeSessions: s.activeSessions,
-                };
-            }
-        } catch (e: any) {
-            addToast(e.message, "error");
+            const [s, sess, msgs] = await Promise.all([
+                api.stats(days),
+                api.sessions.list(),
+                api.messages.list({ limit: 8 }),
+            ]);
+            stats = s;
+            sessions = sess.sessions;
+            recent = msgs.messages;
+            if (auth.isAdmin) globalStats = await api.stats(days, true);
+        } catch (e) {
+            toastError(e);
         }
-        loading = false;
     }
 
-    function formatUptime(seconds: number) {
-        const h = Math.floor(seconds / 3600);
-        const m = Math.floor((seconds % 3600) / 60);
-        const s = Math.floor(seconds % 60);
-        return `${h}h ${m}m ${s}s`;
-    }
+    $effect(() => {
+        void days;
+        load();
+    });
+
+    // Rafraichissement leger sur evenement temps reel
+    $effect(() => {
+        let t: ReturnType<typeof setTimeout>;
+        const off = live.on(() => {
+            clearTimeout(t);
+            t = setTimeout(load, 800);
+        });
+        return () => {
+            off();
+            clearTimeout(t);
+        };
+    });
+
+    const connected = $derived(sessions.filter((s) => s.status === "connected").length);
+    const sent = $derived(stats ? ["sent", "delivered", "read"].reduce((n, k) => n + (stats!.messagesByStatus[k] ?? 0), 0) : 0);
+    const failed = $derived(stats?.messagesByStatus.failed ?? 0);
+    const deliveryRate = $derived(sent + failed > 0 ? Math.round((sent / (sent + failed)) * 100) : null);
 </script>
 
-<div class="w-full">
-    <div class="flex items-center justify-between mb-6">
+<div class="p-4 lg:p-6 max-w-7xl mx-auto space-y-6">
+    <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
-            <h2 class="text-lg font-semibold text-warm-text">Dashboard</h2>
-            <p class="text-sm text-warm-muted mt-0.5">Aperçu du service WhatsApp</p>
+            <h1 class="page-title">Bonjour 👋</h1>
+            <p class="page-sub">Vue d'ensemble de {auth.me?.tenant.name === "__admin__" ? "l'administration" : auth.me?.tenant.name}</p>
         </div>
-        <button
-            onclick={() => (showHelp = true)}
-            class="flex items-center gap-1.5 px-3 py-1.5 text-xs text-warm-muted hover:text-warm-text border border-warm-border rounded-lg hover:bg-white transition-colors"
-            title="Aide"
-        >
-            <HelpCircle class="w-3.5 h-3.5" />
-        </button>
+        <div class="flex gap-2">
+            <select class="input w-auto text-xs" bind:value={days} aria-label="Période">
+                <option value={7}>7 jours</option><option value={14}>14 jours</option><option value={30}>30 jours</option>
+            </select>
+            <button class="btn-primary" onclick={() => (composeOpen = true)}><Send class="w-4 h-4" />Nouveau message</button>
+        </div>
     </div>
 
-    {#if loading}
-        <div class="grid grid-cols-4 gap-4 mb-8">
-            {#each { length: 4 } as _}
-                <div class="bg-white rounded-xl border border-warm-border p-5 space-y-3">
-                    <Skeleton width="80px" height="16px" />
-                    <Skeleton width="60px" height="32px" />
-                    <Skeleton width="50px" height="14px" />
-                </div>
-            {/each}
-        </div>
-    {:else}
-        <div class="grid gap-4 mb-8 {$isAdmin ? 'grid-cols-4' : 'grid-cols-3'}">
-            {#if $isAdmin}
-                <StatCard icon={Building2} label="Tenants" value={stats.tenants} sub="enregistrés" />
-            {/if}
-            <StatCard icon={Smartphone} label="Sessions" value={stats.activeSessions} sub="actives" />
-            <StatCard icon={MessageSquare} label="Messages" value={stats.messages} sub="envoyés" />
-            <StatCard icon={Clock} label="Uptime" value={formatUptime(uptime)} sub="en ligne" />
-        </div>
-
-        {#if sessionsList.length > 0}
-            <div class="mt-8">
-                <h3 class="text-sm font-medium text-warm-text mb-3">Sessions récentes</h3>
-                <div class="space-y-2">
-                    {#each sessionsList as s}
-                        <div class="bg-white rounded-lg border border-warm-border px-4 py-3 flex items-center justify-between">
-                            <div>
-                                <p class="text-sm font-medium text-warm-text">{s.sessionId}</p>
-                                <p class="text-xs text-warm-muted">Tenant: {s.tenantId || "-"}</p>
-                            </div>
-                            <span
-                                class="text-xs px-2 py-1 rounded-full font-medium"
-                                class:bg-green-100={s.status === "connected"}
-                                class:text-green-800={s.status === "connected"}
-                                class:bg-yellow-100={s.status === "connecting"}
-                                class:text-yellow-800={s.status === "connecting"}
-                            >
-                                {s.status}
-                            </span>
-                        </div>
-                    {/each}
-                </div>
+    {#if sessions.length === 0 && stats}
+        <div class="card p-5 flex flex-wrap items-center gap-4 border-sage/50 bg-moss-light/40">
+            <Smartphone class="w-8 h-8 text-forest" />
+            <div class="flex-1 min-w-60">
+                <p class="text-sm font-medium">Connectez votre premier WhatsApp</p>
+                <p class="text-sm text-warm-muted">Créez une session et scannez le QR code pour commencer à envoyer et recevoir des messages.</p>
             </div>
-        {:else}
-            <div class="bg-white rounded-xl border border-warm-border p-8 text-center">
-                <p class="text-sm text-warm-muted mb-2">Aucune session pour l'instant</p>
-                <a href="/sessions" class="text-xs text-forest hover:text-sage font-medium underline underline-offset-2">Créer une session →</a>
-            </div>
-        {/if}
+            <a href="{base}/sessions?new=1" class="btn-primary">Connecter un numéro</a>
+        </div>
     {/if}
 
-    <HelpDrawer
-        open={showHelp}
-        title="Aide - Dashboard"
-        steps={[
-            "Consultez les statistiques du service en haut (tenants, sessions, messages, uptime)",
-            "La section 'Sessions récentes' montre les connexions actives",
-            "Utilisez le menu latéral (Ctrl+1 à Ctrl+8) pour naviguer entre les pages",
-        ]}
-        tips={[
-            "Le nombre de sessions actives inclut toutes les connexions WhatsApp en cours",
-            "Si vous êtes admin, vous voyez les stats globales. Sinon, vous voyez vos stats personnelles.",
-            "Appuyez sur '?' pour voir tous les raccourcis clavier.",
-        ]}
-        shortcuts={[
-            { key: "Ctrl+1", label: "Dashboard" },
-            { key: "Ctrl+2", label: "Sessions" },
-            { key: "Ctrl+3", label: "Messages" },
-            { key: "Ctrl+4", label: "Tenants" },
-            { key: "Ctrl+5", label: "Clés API" },
-            { key: "Ctrl+7", label: "Contacts" },
-            { key: "Ctrl+8", label: "Paramètres" },
-        ]}
-        onClose={() => (showHelp = false)}
-    />
+    {#if !stats}
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            {#each { length: 4 } as _}<div class="card p-5 space-y-3"><Skeleton width="90px" height="14px" /><Skeleton width="60px" height="28px" /></div>{/each}
+        </div>
+    {:else}
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <StatCard icon={Smartphone} label="Sessions" value="{connected}/{sessions.length}" sub="connectées" href="{base}/sessions" />
+            <StatCard icon={MessageSquare} label="Messages" value={stats.daily.reduce((n, d) => n + d.outgoing + d.incoming, 0)} sub="sur {days} jours" href="{base}/messages" />
+            <StatCard icon={Send} label="Distribution" value={deliveryRate === null ? "—" : `${deliveryRate} %`} sub="{failed} échec(s) sur la période" href="{base}/messages?status=failed" />
+            {#if auth.isAdmin && globalStats}
+                <StatCard icon={Building2} label="Tenants" value={globalStats.tenants ?? 0} sub="{globalStats.totals.messages} messages au total" href="{base}/tenants" />
+            {:else}
+                <StatCard icon={Contact} label="Contacts" value={stats.totals.contacts} sub="dans le carnet" href="{base}/contacts" />
+            {/if}
+        </div>
+
+        {#if stats.totals.failedWebhookDeliveries24h > 0}
+            <a href="{base}/webhooks" class="card px-4 py-3 flex items-center gap-3 border-danger/30 bg-danger-soft/50 text-sm hover:bg-danger-soft">
+                <AlertTriangle class="w-4 h-4 text-danger" />
+                <span><b>{stats.totals.failedWebhookDeliveries24h}</b> livraison(s) de webhook en échec ces dernières 24 h</span>
+                <Webhook class="w-4 h-4 ml-auto text-warm-muted" />
+            </a>
+        {/if}
+
+        <div class="grid lg:grid-cols-3 gap-4">
+            <div class="card p-5 lg:col-span-2">
+                <h2 class="text-sm font-medium mb-4">Messages par jour</h2>
+                <BarChart data={stats.daily} />
+            </div>
+
+            <div class="card p-5">
+                <div class="flex items-center justify-between mb-3">
+                    <h2 class="text-sm font-medium">Sessions</h2>
+                    <a href="{base}/sessions" class="text-xs text-forest hover:underline">Gérer</a>
+                </div>
+                {#if sessions.length === 0}
+                    <p class="text-sm text-warm-muted py-6 text-center">Aucune session</p>
+                {:else}
+                    <ul class="space-y-2.5">
+                        {#each sessions.slice(0, 6) as s}
+                            <li class="flex items-center gap-3">
+                                <span class="w-2 h-2 rounded-full shrink-0 {s.status === 'connected' ? 'bg-forest' : STATUS[s.status]?.tone === 'yellow' ? 'bg-warn' : 'bg-warm-border'}"></span>
+                                <div class="min-w-0 flex-1">
+                                    <p class="text-sm truncate">{s.name}</p>
+                                    <p class="text-xs text-warm-muted">{s.phoneNumber ? `+${s.phoneNumber}` : "non liée"}</p>
+                                </div>
+                                <Badge status={s.status} />
+                            </li>
+                        {/each}
+                    </ul>
+                {/if}
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="flex items-center justify-between px-5 py-4 border-b border-warm-border">
+                <h2 class="text-sm font-medium">Activité récente</h2>
+                <a href="{base}/messages" class="text-xs text-forest hover:underline">Tout voir</a>
+            </div>
+            {#if recent.length === 0}
+                <p class="text-sm text-warm-muted py-10 text-center">Aucun message pour l'instant</p>
+            {:else}
+                <ul>
+                    {#each recent as m}
+                        <li class="flex items-center gap-3 px-5 py-3 border-b border-warm-border/60 last:border-0">
+                            {#if m.direction === "incoming"}
+                                <ArrowDownLeft class="w-4 h-4 text-info shrink-0" />
+                            {:else}
+                                <ArrowUpRight class="w-4 h-4 text-forest shrink-0" />
+                            {/if}
+                            <a href="{base}/inbox?chat={encodeURIComponent(m.chatId)}" class="text-sm font-medium w-36 truncate shrink-0 hover:text-forest">
+                                {m.pushName ?? phone(m.chatId)}
+                            </a>
+                            <span class="text-sm text-warm-muted truncate flex-1">{messagePreview(m)}</span>
+                            <Badge status={m.status} />
+                            <span class="text-xs text-warm-muted w-24 text-right shrink-0 hidden sm:block">{relative(m.createdAt)}</span>
+                        </li>
+                    {/each}
+                </ul>
+            {/if}
+        </div>
+    {/if}
 </div>
+
+<Drawer open={composeOpen} title="Nouveau message" onClose={() => (composeOpen = false)} width="max-w-lg">
+    <Composer onSent={() => { composeOpen = false; load(); }} />
+</Drawer>

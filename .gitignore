@@ -21,7 +21,9 @@ build/
 # Prisma
 src/generated/prisma/
 
-# Session storage (legacy file-based)
+# Donnees locales (medias, sessions legacy)
+data/
+.test-media/
 sessions/
 
 # IDE

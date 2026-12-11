@@ -1,217 +1,181 @@
 <script lang="ts">
-    import { onMount } from "svelte";
-    import { listContacts, createContact, deleteContact } from "$lib/api";
-    import { addToast } from "$lib/stores";
-    import { Plus, Trash2, User, Phone, Search, HelpCircle } from "lucide-svelte";
-    import Skeleton from "$lib/components/Skeleton.svelte";
-    import HelpDrawer from "$lib/components/HelpDrawer.svelte";
+    import { base } from "$app/paths";
+    import { Contact as ContactIcon, MessageCircle, Pencil, Plus, Search, Trash2, Upload } from "lucide-svelte";
+    import { api } from "$lib/api";
+    import { confirm, toast, toastError } from "$lib/stores.svelte";
+    import type { Contact } from "$lib/types";
+    import Avatar from "$lib/components/Avatar.svelte";
+    import EmptyState from "$lib/components/EmptyState.svelte";
+    import Modal from "$lib/components/Modal.svelte";
+    import Pagination from "$lib/components/Pagination.svelte";
 
-    let contacts = $state<any[]>([]);
-    let loading = $state(true);
-    let search = $state("");
-    let showForm = $state(false);
-    let newName = $state("");
-    let newPhone = $state("");
-    let adding = $state(false);
-    let showHelp = $state(false);
+    let data = $state<{ contacts: Contact[]; total: number; totalPages: number } | null>(null);
+    let tags = $state<Array<{ tag: string; count: number }>>([]);
+    let q = $state("");
+    let tag = $state("");
+    let p = $state(1);
 
-    onMount(() => load());
+    let editing = $state<{ id?: string; name: string; phone: string; tags: string; notes: string } | null>(null);
+    let importOpen = $state(false);
+    let csv = $state("");
+    let importing = $state(false);
 
     async function load() {
-        loading = true;
         try {
-            const res = await listContacts();
-            contacts = res.contacts;
-        } catch (e: any) {
-            addToast(e.message, "error");
-        }
-        loading = false;
-    }
-
-    async function addContact() {
-        const phone = newPhone.replace(/[^0-9]/g, "");
-        if (!newName.trim() || !phone) {
-            addToast("Nom et numéro requis", "error");
-            return;
-        }
-        if (phone.length < 8) {
-            addToast("Numéro trop court (min 8 chiffres)", "error");
-            return;
-        }
-        adding = true;
-        try {
-            await createContact(newName.trim(), phone);
-            addToast("Contact ajouté", "success");
-            newName = "";
-            newPhone = "";
-            showForm = false;
-            await load();
-        } catch (e: any) {
-            addToast(e.message, "error");
-        }
-        adding = false;
-    }
-
-    async function removeContact(id: string) {
-        try {
-            await deleteContact(id);
-            addToast("Contact supprimé", "info");
-            await load();
-        } catch (e: any) {
-            addToast(e.message, "error");
+            const [list, t] = await Promise.all([api.contacts.list({ q: q || undefined, tag: tag || undefined, page: p, limit: 50 }), api.contacts.tags()]);
+            data = list;
+            tags = t.tags;
+        } catch (e) {
+            toastError(e);
         }
     }
 
-    const filtered = $derived(
-        search
-            ? contacts.filter(
-                    (c) =>
-                        c.name.toLowerCase().includes(search.toLowerCase()) ||
-                        c.phone.includes(search),
-                )
-            : contacts,
-    );
+    let timer: ReturnType<typeof setTimeout>;
+    $effect(() => {
+        void q;
+        void tag;
+        void p;
+        clearTimeout(timer);
+        timer = setTimeout(load, 200);
+    });
+
+    function edit(c?: Contact) {
+        editing = c
+            ? { id: c.id, name: c.name, phone: c.phone, tags: c.tags.join(", "), notes: c.notes ?? "" }
+            : { name: "", phone: "", tags: tag, notes: "" };
+    }
+
+    async function save(e: SubmitEvent) {
+        e.preventDefault();
+        if (!editing) return;
+        const body = {
+            name: editing.name.trim(),
+            phone: editing.phone,
+            tags: editing.tags.split(",").map((t) => t.trim()).filter(Boolean),
+            notes: editing.notes.trim() || null,
+        };
+        try {
+            if (editing.id) await api.contacts.update(editing.id, body);
+            else await api.contacts.save(body);
+            toast("Contact enregistré", "success");
+            editing = null;
+            load();
+        } catch (err) {
+            toastError(err);
+        }
+    }
+
+    async function remove(c: Contact) {
+        if (!(await confirm({ title: `Supprimer ${c.name} ?`, danger: true, confirmLabel: "Supprimer" }))) return;
+        await api.contacts.remove(c.id).then(load).catch(toastError);
+    }
+
+    async function onCsvFile(e: Event) {
+        const file = (e.target as HTMLInputElement).files?.[0];
+        if (file) csv = await file.text();
+    }
+
+    async function runImport() {
+        importing = true;
+        try {
+            const res = await api.contacts.importCsv(csv);
+            toast(`${res.created} créé(s), ${res.updated} mis à jour`, "success");
+            if (res.errors.length) toast(`${res.errors.length} ligne(s) ignorée(s)`, "error");
+            importOpen = false;
+            csv = "";
+            load();
+        } catch (err) {
+            toastError(err);
+        }
+        importing = false;
+    }
 </script>
 
-<div class="w-full">
-    <div class="flex items-center justify-between mb-1">
-        <h2 class="text-lg font-semibold text-warm-text">Contacts</h2>
-        <div class="flex items-center gap-2">
-            <button
-                onclick={() => (showHelp = true)}
-                class="flex items-center gap-1.5 px-3 py-1.5 text-xs text-warm-muted hover:text-warm-text border border-warm-border rounded-lg hover:bg-white transition-colors"
-                title="Aide"
-            >
-                <HelpCircle class="w-3.5 h-3.5" />
-            </button>
-            <button
-                onclick={() => (showForm = !showForm)}
-                class="flex items-center gap-1 text-xs text-forest hover:text-sage font-medium transition-colors"
-            >
-                <Plus class="w-3.5 h-3.5" />
-                Ajouter
-            </button>
+<div class="p-4 lg:p-6 max-w-6xl mx-auto space-y-5">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+            <h1 class="page-title">Contacts</h1>
+            <p class="page-sub">Carnet d'adresses. Les tags servent à cibler les diffusions.</p>
+        </div>
+        <div class="flex gap-2">
+            <button class="btn-secondary" onclick={() => (importOpen = true)}><Upload class="w-4 h-4" />Importer</button>
+            <button class="btn-primary" onclick={() => edit()}><Plus class="w-4 h-4" />Ajouter</button>
         </div>
     </div>
-    <p class="text-sm text-warm-muted mb-6">
-        {contacts.length} contact{contacts.length !== 1 ? "s" : ""}
-    </p>
 
-    {#if showForm}
-        <div class="bg-white rounded-xl border border-warm-border p-5 mb-6">
-            <div class="space-y-3">
-                <div>
-                    <label for="name" class="block text-xs text-warm-muted mb-1">Nom</label>
-                    <input
-                        id="name"
-                        type="text"
-                        bind:value={newName}
-                        placeholder="Alice"
-                        class="w-full px-3 py-2 border border-warm-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sage/30 focus:border-sage bg-white"
-                    />
-                </div>
-                <div>
-                    <label for="phone" class="block text-xs text-warm-muted mb-1">Numéro WhatsApp</label>
-                    <input
-                        id="phone"
-                        type="tel"
-                        bind:value={newPhone}
-                        placeholder="22890123456"
-                        class="w-full px-3 py-2 border border-warm-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sage/30 focus:border-sage bg-white"
-                    />
-                </div>
-                <div class="flex gap-2">
-                    <button
-                        onclick={addContact}
-                        disabled={adding || !newName.trim() || !newPhone.trim()}
-                        class="px-4 py-2 bg-forest text-white text-xs font-medium rounded-lg hover:bg-sage disabled:opacity-40 transition-colors"
-                    >
-                        {adding ? "Ajout..." : "Ajouter"}
-                    </button>
-                    <button
-                        onclick={() => { showForm = false; newName = ""; newPhone = ""; }}
-                        class="px-4 py-2 text-xs text-warm-muted border border-warm-border rounded-lg hover:bg-white transition-colors"
-                    >
-                        Annuler
-                    </button>
-                </div>
-            </div>
+    <div class="flex flex-wrap items-center gap-2">
+        <div class="relative flex-1 min-w-48 max-w-sm">
+            <Search class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-warm-muted" />
+            <input class="input pl-9" placeholder="Nom ou numéro" bind:value={q} oninput={() => (p = 1)} />
         </div>
-    {/if}
-
-    <!-- Search -->
-    <div class="relative mb-4">
-        <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-warm-muted" />
-        <input
-            type="text"
-            bind:value={search}
-            placeholder="Rechercher un contact..."
-            class="w-full pl-9 pr-3 py-2 border border-warm-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sage/30 focus:border-sage bg-white"
-        />
+        <button class="px-2.5 py-1 rounded-full text-xs border {tag === '' ? 'bg-moss-light border-sage text-forest' : 'border-warm-border text-warm-muted'}" onclick={() => (tag = "")}>Tous</button>
+        {#each tags as t}
+            <button class="px-2.5 py-1 rounded-full text-xs border {tag === t.tag ? 'bg-moss-light border-sage text-forest' : 'border-warm-border text-warm-muted hover:bg-subtle'}"
+                onclick={() => { tag = tag === t.tag ? "" : t.tag; p = 1; }}>
+                {t.tag} <span class="opacity-60">{t.count}</span>
+            </button>
+        {/each}
     </div>
 
-    <!-- List -->
-    <div class="bg-white rounded-xl border border-warm-border">
-        {#if loading}
-            <div class="divide-y divide-warm-border">
-                {#each { length: 4 } as _}
-                    <div class="px-5 py-3.5 flex items-center justify-between">
-                        <div class="space-y-1.5">
-                            <Skeleton width="120px" height="16px" />
-                            <Skeleton width="100px" height="12px" />
-                        </div>
-                        <Skeleton width="20px" height="20px" class="rounded" />
-                    </div>
-                {/each}
-            </div>
-        {:else if filtered.length === 0}
-            <div class="p-8 text-center text-sm text-warm-muted">
-                {search ? "Aucun contact trouvé" : "Aucun contact. Ajoutez-en un !"}
-            </div>
+    <div class="card overflow-hidden">
+        {#if data && data.contacts.length === 0}
+            <EmptyState icon={ContactIcon} title={q || tag ? "Aucun résultat" : "Aucun contact"} text={q || tag ? "" : "Ajoutez des contacts ou importez un fichier CSV."} />
         {:else}
-            <div class="divide-y divide-warm-border">
-                {#each filtered as contact}
-                    <div class="px-5 py-3.5 flex items-center justify-between">
-                        <div class="min-w-0 flex-1">
-                            <div class="flex items-center gap-2">
-                                <User class="w-4 h-4 text-warm-muted shrink-0" />
-                                <span class="text-sm font-medium text-warm-text">{contact.name}</span>
-                            </div>
-                            <div class="flex items-center gap-1.5 mt-1 ml-6">
-                                <Phone class="w-3 h-3 text-warm-muted" />
-                                <span class="text-xs text-warm-muted">+{contact.phone}</span>
-                            </div>
-                        </div>
-                        <button
-                            onclick={() => removeContact(contact.id)}
-                            class="p-1.5 text-warm-muted hover:text-red-600 rounded-lg hover:bg-red-50 transition-colors shrink-0"
-                            title="Supprimer"
-                        >
-                            <Trash2 class="w-4 h-4" />
-                        </button>
-                    </div>
-                {/each}
+            <div class="overflow-x-auto">
+                <table class="w-full">
+                    <thead><tr><th class="th">Nom</th><th class="th">Numéro</th><th class="th hidden md:table-cell">Tags</th><th class="th w-32"></th></tr></thead>
+                    <tbody>
+                        {#each data?.contacts ?? [] as c (c.id)}
+                            <tr class="hover:bg-subtle/50">
+                                <td class="td">
+                                    <div class="flex items-center gap-3">
+                                        <Avatar name={c.name} size="w-8 h-8" />
+                                        <div class="min-w-0"><p class="font-medium truncate">{c.name}</p>
+                                            {#if c.notes}<p class="text-xs text-warm-muted truncate max-w-xs">{c.notes}</p>{/if}</div>
+                                    </div>
+                                </td>
+                                <td class="td font-mono text-xs">+{c.phone}</td>
+                                <td class="td hidden md:table-cell">
+                                    <div class="flex flex-wrap gap-1">{#each c.tags as t}<span class="text-[11px] px-2 py-0.5 rounded-full bg-subtle text-warm-muted">{t}</span>{/each}</div>
+                                </td>
+                                <td class="td text-right whitespace-nowrap">
+                                    <a href="{base}/inbox?chat={c.phone}" class="icon-btn inline-block" title="Conversation"><MessageCircle class="w-4 h-4" /></a>
+                                    <button class="icon-btn" onclick={() => edit(c)} aria-label="Modifier"><Pencil class="w-4 h-4" /></button>
+                                    <button class="icon-btn hover:text-danger" onclick={() => remove(c)} aria-label="Supprimer"><Trash2 class="w-4 h-4" /></button>
+                                </td>
+                            </tr>
+                        {/each}
+                    </tbody>
+                </table>
             </div>
+            {#if data}<Pagination page={p} totalPages={data.totalPages} total={data.total} onPageChange={(n) => (p = n)} />{/if}
         {/if}
     </div>
-
-    <HelpDrawer
-        open={showHelp}
-        title="Aide - Contacts"
-        steps={[
-            "Cliquez 'Ajouter' pour créer un nouveau contact (nom + numéro WhatsApp)",
-            "Utilisez la barre de recherche pour filtrer vos contacts par nom ou numéro",
-            "Cliquez sur l'icône poubelle pour supprimer un contact",
-            "Les contacts sont utilisables depuis la page Messages pour envoyer des messages",
-        ]}
-        tips={[
-            "Le numéro doit être au format international (ex: 22890123456), sans le +",
-            "La recherche filtre à la fois sur le nom et le numéro",
-            "Pas de limite de contacts - ajoutez-en autant que nécessaire",
-        ]}
-        shortcuts={[
-            { key: "Ctrl+7", label: "Aller aux Contacts" },
-        ]}
-        onClose={() => (showHelp = false)}
-    />
 </div>
+
+<Modal open={!!editing} title={editing?.id ? "Modifier le contact" : "Nouveau contact"} onClose={() => (editing = null)}>
+    {#if editing}
+        <form id="contact-form" class="space-y-4" onsubmit={save}>
+            <div><label class="label" for="cn">Nom</label><input id="cn" class="input" bind:value={editing.name} required maxlength="100" /></div>
+            <div><label class="label" for="cp">Numéro (format international)</label><input id="cp" class="input" bind:value={editing.phone} required placeholder="22890123456" /></div>
+            <div><label class="label" for="ct">Tags (séparés par des virgules)</label><input id="ct" class="input" bind:value={editing.tags} placeholder="client, vip" /></div>
+            <div><label class="label" for="cnotes">Notes</label><textarea id="cnotes" class="input" rows="2" bind:value={editing.notes}></textarea></div>
+        </form>
+    {/if}
+    {#snippet footer()}
+        <button class="btn-secondary" onclick={() => (editing = null)}>Annuler</button>
+        <button class="btn-primary" type="submit" form="contact-form">Enregistrer</button>
+    {/snippet}
+</Modal>
+
+<Modal open={importOpen} title="Importer des contacts" onClose={() => (importOpen = false)} size="max-w-lg">
+    <div class="space-y-3">
+        <p class="text-sm text-warm-muted">Format : <code class="kbd">nom,numéro,tags</code> (tags séparés par <code class="kbd">|</code>). L'en-tête est facultatif. Un numéro existant est mis à jour.</p>
+        <input type="file" accept=".csv,text/csv,text/plain" class="text-sm" onchange={onCsvFile} />
+        <textarea class="input font-mono text-xs" rows="8" bind:value={csv} placeholder={"name,phone,tags\nAma,22890000001,client|vip\nKofi,22890000002,client"}></textarea>
+    </div>
+    {#snippet footer()}
+        <button class="btn-secondary" onclick={() => (importOpen = false)}>Annuler</button>
+        <button class="btn-primary" onclick={runImport} disabled={!csv.trim() || importing}>{importing ? "Import…" : "Importer"}</button>
+    {/snippet}
+</Modal>

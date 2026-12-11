@@ -2,26 +2,122 @@
 @tailwind components;
 @tailwind utilities;
 
-html {
-  scroll-behavior: smooth;
+@layer base {
+  :root {
+    --cream: 253 251 247;
+    --surface: 255 255 255;
+    --subtle: 245 243 238;
+    --forest: 94 150 40;
+    --on-forest: 255 255 255;
+    --sage: 127 186 62;
+    --moss: 196 227 146;
+    --moss-light: 226 240 200;
+    --text: 27 27 26;
+    --border: 232 228 217;
+    --muted: 107 107 104;
+    --danger: 200 50 40;
+    --danger-soft: 253 232 230;
+    --warn: 176 120 10;
+    --warn-soft: 254 243 214;
+    --info: 40 110 190;
+    --info-soft: 225 238 252;
+    /* Series de graphiques (palette validee : light / dark) */
+    --chart-out: 94 150 40;
+    --chart-in: 40 110 190;
+    color-scheme: light;
+  }
+  .dark {
+    --cream: 20 21 19;
+    --surface: 29 31 28;
+    --subtle: 39 42 37;
+    --forest: 140 200 80;
+    --on-forest: 18 24 12;
+    --sage: 160 214 100;
+    --moss: 70 100 40;
+    --moss-light: 44 60 30;
+    --text: 236 234 226;
+    --border: 52 56 49;
+    --muted: 160 160 150;
+    --danger: 245 110 100;
+    --danger-soft: 70 30 28;
+    --warn: 235 190 90;
+    --warn-soft: 66 52 20;
+    --info: 120 175 240;
+    --info-soft: 28 44 66;
+    --chart-out: 111 170 54;
+    --chart-in: 90 155 230;
+    color-scheme: dark;
+  }
+  html {
+    scroll-behavior: smooth;
+  }
+  body {
+    @apply bg-cream text-warm-text;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-thumb {
+    @apply bg-warm-border rounded;
+  }
+  :focus-visible {
+    @apply outline-none ring-2 ring-sage/40;
+  }
 }
 
-body {
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
-
-/* Scrollbar style */
-::-webkit-scrollbar {
-  width: 6px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: #d4d0c4;
-  border-radius: 3px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #b8b2a2;
+@layer components {
+  .card {
+    @apply bg-surface rounded-xl border border-warm-border;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-sm font-medium rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap;
+  }
+  .btn-primary {
+    @apply btn bg-forest text-on-forest hover:bg-sage;
+  }
+  .btn-secondary {
+    @apply btn border border-warm-border text-warm-text bg-surface hover:bg-subtle;
+  }
+  .btn-ghost {
+    @apply btn text-warm-muted hover:bg-subtle hover:text-warm-text;
+  }
+  .btn-danger {
+    @apply btn text-danger hover:bg-danger-soft;
+  }
+  .btn-sm {
+    @apply px-2.5 py-1.5 text-xs;
+  }
+  .icon-btn {
+    @apply p-1.5 rounded-lg text-warm-muted hover:bg-subtle hover:text-warm-text transition-colors disabled:opacity-40;
+  }
+  .input {
+    @apply w-full px-3 py-2 border border-warm-border rounded-lg text-sm bg-surface text-warm-text placeholder:text-warm-muted/60 focus:outline-none focus:ring-2 focus:ring-sage/30 focus:border-sage;
+  }
+  .label {
+    @apply block text-xs font-medium text-warm-muted mb-1.5;
+  }
+  .tab {
+    @apply px-3 py-1.5 text-sm rounded-lg text-warm-muted hover:text-warm-text transition-colors;
+  }
+  .tab-active {
+    @apply bg-surface text-warm-text font-medium shadow-sm;
+  }
+  .page-title {
+    @apply text-lg font-semibold text-warm-text;
+  }
+  .page-sub {
+    @apply text-sm text-warm-muted mt-0.5;
+  }
+  .th {
+    @apply text-left text-xs font-medium text-warm-muted px-4 py-2.5 border-b border-warm-border bg-subtle/50;
+  }
+  .td {
+    @apply px-4 py-3 text-sm border-b border-warm-border/70;
+  }
+  .kbd {
+    @apply px-1.5 py-0.5 bg-subtle rounded text-[11px] font-mono text-warm-muted border border-warm-border;
+  }
 }
