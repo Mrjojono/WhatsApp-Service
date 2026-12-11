@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { API_DOCS_URL } from "$lib/api";
     /** Ecran de connexion (cle API conservee dans le navigateur). */
     import { base } from "$app/paths";
     import { MessageCircle } from "lucide-svelte";
@@ -37,7 +38,7 @@
         <div class="links">
             <a href="{base}/">Accueil</a>
             <a href="{base}/docs">Documentation</a>
-            <a href="/api-docs">Référence API</a>
+            <a href={API_DOCS_URL}>Référence API</a>
         </div>
     </div>
 </div>

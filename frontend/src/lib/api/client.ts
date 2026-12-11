@@ -6,7 +6,15 @@
  *   erreur  { success: false, error: { code, message, requestId, details? } }
  * `request` renvoie `data` ; `requestWithMeta` renvoie aussi `meta` (pagination...).
  */
+/**
+ * URL du backend. Vide = meme origine (dashboard servi par le backend).
+ * Renseignee au build (VITE_API_URL) quand le dashboard est heberge ailleurs, ex. GitHub Pages.
+ */
 export const API_URL = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "")
+/** Origine du backend, pour l'affichage (exemples curl, CLI...). */
+export const apiOrigin = () => API_URL || (typeof location !== "undefined" ? location.origin : "https://votre-serveur")
+/** Reference OpenAPI interactive, servie par le backend. */
+export const API_DOCS_URL = `${API_URL}/api-docs`
 const KEY_STORAGE = "ws_api_key"
 const TENANT_STORAGE = "ws_acting_tenant"
 

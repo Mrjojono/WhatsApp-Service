@@ -27,7 +27,7 @@ import type {
   WebhookTestResult,
 } from "./types"
 
-export { API_URL, ApiError, credentials } from "./client"
+export { API_DOCS_URL, API_URL, apiOrigin, ApiError, credentials } from "./client"
 
 const { get, post, patch, del } = http
 const paged = <T>(path: string, query: Query) => requestWithMeta<T[], PageMeta>("GET", path, { query })

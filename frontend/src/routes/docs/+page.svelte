@@ -12,9 +12,9 @@
         SESSION_STATES,
         WEBHOOK_EVENT_IDS,
     } from "$lib/features/docs";
+    import { API_DOCS_URL, apiOrigin } from "$lib/api";
 
-    const origin = typeof location !== "undefined" ? location.origin : "https://votre-serveur";
-    const ex = buildExamples(origin);
+    const ex = buildExamples(apiOrigin());
 </script>
 
 <svelte:head><title>Documentation — WhatsApp Service</title></svelte:head>
@@ -34,7 +34,7 @@
                     <li>Créer une <b>session</b> et scanner le QR code avec le téléphone.</li>
                     <li>Envoyer des messages via l'API et recevoir les réponses par <b>webhook</b>.</li>
                 </ol>
-                <p class="muted">La référence complète (tous les champs, essais en direct) est sur <a href="/api-docs" class="link">/api-docs</a>.</p>
+                <p class="muted">La référence complète (tous les champs, essais en direct) est sur <a href={API_DOCS_URL} class="link">/api-docs</a>.</p>
             </DocSection>
 
             <DocSection id="format" title="Format des réponses">

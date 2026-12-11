@@ -1,0 +1,57 @@
+name: Deploy frontend to GitHub Pages
+
+# Publie le dashboard (build statique) sur la branche gh-pages.
+# Le dashboard appelle le backend dont l'URL est fournie au build :
+#   Settings > Secrets and variables > Actions > Variables > API_URL  (ex. https://api.mondomaine.com)
+# Cote backend, autoriser l'origine de la page : CORS_ORIGIN=https://<utilisateur>.github.io
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "frontend/**"
+      - ".github/workflows/deploy-frontend.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install & Build
+        env:
+          BASE_PATH: "/${{ github.event.repository.name }}"
+          VITE_API_URL: ${{ vars.API_URL }}
+        run: |
+          if [ -z "$VITE_API_URL" ]; then
+            echo "::warning::Variable API_URL non definie : le dashboard publie ne pourra pas joindre le backend."
+          fi
+          npm ci
+          npm run build
+          touch build/.nojekyll
+
+      - name: Deploy to gh-pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: frontend/build
+          user_name: github-actions
+          user_email: github-actions@github.com

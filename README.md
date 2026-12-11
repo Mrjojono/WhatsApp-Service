@@ -145,6 +145,16 @@ Toutes les variables sont documentées dans [`.env.example`](.env.example). Les 
 | `MAX_SESSIONS_PER_TENANT` / `MAX_SESSIONS_GLOBAL` | limites de sessions |
 | `CORS_ORIGIN` | origines autorisées si le dashboard est hébergé ailleurs |
 
+## Dashboard sur GitHub Pages
+
+Le dashboard est servi par le backend (même origine, rien à configurer). Il peut aussi être publié sur GitHub Pages par le workflow `.github/workflows/deploy-frontend.yml`, à chaque push sur `main` qui touche `frontend/` (ou manuellement depuis l'onglet *Actions*) :
+
+1. Dans *Settings > Secrets and variables > Actions > Variables*, créer `API_URL` avec l'URL publique du backend (ex. `https://api.mondomaine.com`).
+2. Côté backend, autoriser l'origine de la page : `CORS_ORIGIN=https://<utilisateur>.github.io`.
+3. Dans *Settings > Pages*, choisir la branche `gh-pages` comme source.
+
+Le build utilise `BASE_PATH=/<nom-du-dépôt>` et `VITE_API_URL=$API_URL`. Pour tester en local : `BASE_PATH=/WhatsApp-Service VITE_API_URL=http://localhost:3000 npm run build`.
+
 ## Tests
 
 ```bash

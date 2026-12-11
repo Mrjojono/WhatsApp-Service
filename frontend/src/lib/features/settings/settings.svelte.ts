@@ -1,8 +1,8 @@
 /** Page Parametres : etat du service (sante, dependances) et informations de connexion. */
-import { api, API_URL } from "$lib/api"
+import { api, apiOrigin } from "$lib/api"
 import { duration } from "$lib/utils/format"
 
-export const serviceOrigin = () => API_URL || (typeof location !== "undefined" ? location.origin : "")
+export const serviceOrigin = apiOrigin
 
 export class ServiceStatus {
   uptime = $state<number | null>(null)
