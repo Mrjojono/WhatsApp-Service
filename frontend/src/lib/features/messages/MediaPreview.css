@@ -1,0 +1,24 @@
+.unavailable {
+  @apply text-xs text-warm-muted italic;
+}
+.file {
+  @apply flex items-center gap-2 px-3 py-2 rounded-lg bg-subtle hover:bg-warm-border/50 text-sm max-w-full;
+}
+.name {
+  @apply truncate;
+}
+.size {
+  @apply text-xs text-warm-muted shrink-0;
+}
+.placeholder {
+  @apply w-48 h-32 rounded-lg bg-subtle animate-pulse;
+}
+.image-btn {
+  @apply block;
+}
+.visual {
+  @apply rounded-lg max-h-64 max-w-full object-cover;
+}
+.audio {
+  @apply max-w-full;
+}

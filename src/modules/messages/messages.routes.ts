@@ -1,5 +1,6 @@
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod"
 import { z } from "zod"
+import { paginated, withMeta } from "../../infra/http.js"
 import { broadcastBody, listMessagesQuery, sendMessageBody } from "./messages.schemas.js"
 import { messagesService } from "./messages.service.js"
 
@@ -13,14 +14,18 @@ const messageRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         tags,
         summary: "Envoyer un message (texte, media, localisation, boutons ; immediat ou programme)",
+        description:
+          "Reponse 202 : le message est accepte et mis en file (status queued), pas encore transmis a WhatsApp. " +
+          "En-tete Idempotency-Key (ou champ idempotencyKey) : une requete rejouee renvoie le message existant (200, meta.duplicate).",
         body: sendMessageBody,
+        headers: z.object({ "idempotency-key": z.string().min(1).max(128).optional() }).passthrough(),
       },
     },
     async (request, reply) => {
-      const res = await messagesService.send(request.auth.tenantId, request.body)
+      const idempotencyKey = request.headers["idempotency-key"] ?? request.body.idempotencyKey
+      const res = await messagesService.send(request.auth.tenantId, { ...request.body, idempotencyKey })
       reply.status(res.duplicate ? 200 : 202)
-      // messageId/status : compatibilite avec l'API v1 historique
-      return { success: true, ...res, messageId: res.message.id, status: res.message.status }
+      return withMeta(res.message, { duplicate: res.duplicate })
     },
   )
 
@@ -35,54 +40,35 @@ const messageRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (request, reply) => {
       reply.status(202)
-      return { success: true, ...(await messagesService.broadcast(request.auth.tenantId, request.body)) }
+      return messagesService.broadcast(request.auth.tenantId, request.body)
     },
   )
 
   app.get(
     "/api/v1/messages",
     { schema: { tags, summary: "Historique des messages (filtres + pagination)", querystring: listMessagesQuery } },
-    async (request) => messagesService.list(request.auth.tenantId, request.query),
-  )
-
-  app.get(
-    "/api/v1/messages/scheduled",
-    {
-      schema: {
-        tags,
-        summary: "Messages programmes en attente",
-        querystring: z.object({
-          page: z.coerce.number().int().min(1).default(1),
-          limit: z.coerce.number().int().min(1).max(200).default(50),
-        }),
-      },
+    async (request) => {
+      const res = await messagesService.list(request.auth.tenantId, request.query)
+      return paginated(res.items, { page: request.query.page, limit: request.query.limit, total: res.total })
     },
-    async (request) =>
-      messagesService.list(request.auth.tenantId, { ...request.query, status: "scheduled" }),
   )
 
   app.get(
     "/api/v1/messages/:id",
     { schema: { tags, summary: "Detail d'un message", params: idParams } },
-    async (request) => ({ message: await messagesService.get(request.auth.tenantId, request.params.id) }),
+    async (request) => messagesService.get(request.auth.tenantId, request.params.id),
   )
 
   app.post(
     "/api/v1/messages/:id/cancel",
     { schema: { tags, summary: "Annuler un message programme ou en file", params: idParams } },
-    async (request) => ({ success: true, message: await messagesService.cancel(request.auth.tenantId, request.params.id) }),
-  )
-
-  app.delete(
-    "/api/v1/messages/scheduled/:id",
-    { schema: { tags, summary: "Annuler un message programme (deprecie : POST /messages/:id/cancel)", params: idParams } },
-    async (request) => ({ success: true, message: await messagesService.cancel(request.auth.tenantId, request.params.id) }),
+    async (request) => messagesService.cancel(request.auth.tenantId, request.params.id),
   )
 
   app.post(
     "/api/v1/messages/:id/retry",
     { schema: { tags, summary: "Relancer un message en echec", params: idParams } },
-    async (request) => ({ success: true, message: await messagesService.retry(request.auth.tenantId, request.params.id) }),
+    async (request) => messagesService.retry(request.auth.tenantId, request.params.id),
   )
 
   app.get(
@@ -94,7 +80,7 @@ const messageRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post(
     "/api/v1/broadcasts/:id/cancel",
     { schema: { tags, summary: "Annuler les envois restants d'une diffusion", params: idParams } },
-    async (request) => ({ success: true, ...(await messagesService.cancelBroadcast(request.auth.tenantId, request.params.id)) }),
+    async (request) => messagesService.cancelBroadcast(request.auth.tenantId, request.params.id),
   )
 
   app.get(
@@ -110,7 +96,7 @@ const messageRoutes: FastifyPluginAsyncZod = async (app) => {
         }),
       },
     },
-    async (request) => ({ conversations: await messagesService.conversations(request.auth.tenantId, request.query) }),
+    async (request) => messagesService.conversations(request.auth.tenantId, request.query),
   )
 
   app.get(
@@ -126,7 +112,10 @@ const messageRoutes: FastifyPluginAsyncZod = async (app) => {
         }),
       },
     },
-    async (request) => messagesService.thread(request.auth.tenantId, request.params.chatId, request.query),
+    async (request) => {
+      const res = await messagesService.thread(request.auth.tenantId, request.params.chatId, request.query)
+      return withMeta(res.messages, { hasMore: res.hasMore })
+    },
   )
 }
 

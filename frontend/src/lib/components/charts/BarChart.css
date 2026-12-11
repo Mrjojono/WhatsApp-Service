@@ -1,0 +1,74 @@
+.toolbar {
+  @apply flex items-center justify-between mb-3 text-xs;
+}
+.legend {
+  @apply flex items-center gap-4 text-warm-muted;
+}
+.key {
+  @apply flex items-center gap-1.5;
+}
+.swatch {
+  @apply w-2.5 h-2.5 rounded-sm inline-block;
+}
+.swatch.small {
+  @apply w-2 h-2;
+}
+.out {
+  background: rgb(var(--chart-out));
+}
+.in {
+  background: rgb(var(--chart-in));
+}
+.switch {
+  @apply text-warm-muted hover:text-warm-text hover:underline underline-offset-2;
+}
+
+.table-box {
+  @apply max-h-52 overflow-y-auto text-xs;
+}
+.cell {
+  @apply py-1.5 text-xs;
+}
+.empty {
+  @apply h-[188px] flex items-center justify-center text-sm text-warm-muted;
+}
+
+.plot {
+  @apply relative;
+}
+svg {
+  @apply block overflow-visible;
+}
+.gridline {
+  @apply stroke-warm-border;
+}
+.hover-bg {
+  @apply fill-subtle;
+}
+.bar-out {
+  fill: rgb(var(--chart-out));
+}
+.bar-in {
+  fill: rgb(var(--chart-in));
+}
+.axis-label {
+  @apply fill-warm-muted;
+  font-size: 10px;
+}
+.axis-max {
+  @apply absolute -top-1 left-0 text-[10px] text-warm-muted tabular-nums;
+}
+
+.tooltip {
+  @apply absolute -top-2 z-10 shadow-lg px-3 py-2 text-xs pointer-events-none whitespace-nowrap;
+  transform: translate(-50%, -100%);
+}
+.tip-title {
+  @apply font-medium text-warm-text mb-1;
+}
+.tip-row {
+  @apply flex items-center gap-1.5 text-warm-text;
+}
+.tip-row b {
+  @apply ml-auto pl-3 tabular-nums;
+}

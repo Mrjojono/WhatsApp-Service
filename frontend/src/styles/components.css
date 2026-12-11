@@ -1,0 +1,158 @@
+/*
+ * Classes partagees du design system (boutons, champs, cartes, tableaux...).
+ * Utilisables partout dans le markup ; les styles propres a un composant
+ * vivent dans le fichier .css a cote de ce composant.
+ */
+@layer components {
+  /* ─── Mise en page ─────────────────────────────── */
+  .page {
+    @apply p-4 lg:p-6 mx-auto space-y-5 max-w-6xl;
+  }
+  .page-wide {
+    @apply max-w-7xl;
+  }
+  .page-narrow {
+    @apply max-w-3xl;
+  }
+  .card {
+    @apply bg-surface rounded-xl border border-warm-border;
+  }
+  .card-body {
+    @apply p-5;
+  }
+  .section-title {
+    @apply text-sm font-medium text-warm-text;
+  }
+  .muted {
+    @apply text-warm-muted;
+  }
+  .mono {
+    @apply font-mono text-xs;
+  }
+
+  /* ─── Icones (lucide) ──────────────────────────── */
+  .icon {
+    @apply w-4 h-4 shrink-0;
+  }
+  .icon-sm {
+    @apply w-3.5 h-3.5 shrink-0;
+  }
+  .icon-lg {
+    @apply w-5 h-5 shrink-0;
+  }
+
+  /* ─── Boutons ──────────────────────────────────── */
+  .btn {
+    @apply inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed;
+  }
+  .btn-primary {
+    @apply btn bg-forest text-on-forest hover:bg-sage;
+  }
+  .btn-secondary {
+    @apply btn border border-warm-border text-warm-text bg-surface hover:bg-subtle;
+  }
+  .btn-ghost {
+    @apply btn text-warm-muted hover:bg-subtle hover:text-warm-text;
+  }
+  .btn-danger {
+    @apply btn text-danger hover:bg-danger-soft;
+  }
+  .btn-danger-solid {
+    @apply btn bg-danger text-white hover:opacity-90;
+  }
+  .btn-sm {
+    @apply px-2.5 py-1.5 text-xs;
+  }
+  .btn-block {
+    @apply w-full;
+  }
+  .icon-btn {
+    @apply p-1.5 rounded-lg text-warm-muted hover:bg-subtle hover:text-warm-text transition-colors disabled:opacity-40 inline-flex;
+  }
+  .icon-btn-danger {
+    @apply icon-btn hover:text-danger;
+  }
+  .link {
+    @apply text-forest hover:underline;
+  }
+
+  /* ─── Formulaires ──────────────────────────────── */
+  .input {
+    @apply w-full px-3 py-2 border border-warm-border rounded-lg text-sm bg-surface text-warm-text placeholder:text-warm-muted/60 focus:outline-none focus:ring-2 focus:ring-sage/30 focus:border-sage disabled:opacity-50;
+  }
+  .input-sm {
+    @apply py-1.5 text-xs w-auto;
+  }
+  .label {
+    @apply block text-xs font-medium text-warm-muted mb-1.5;
+  }
+  .hint {
+    @apply text-xs text-warm-muted mt-1.5;
+  }
+  .form {
+    @apply space-y-4;
+  }
+  .form-grid {
+    @apply grid grid-cols-2 gap-3;
+  }
+  .check {
+    @apply flex items-center gap-2 text-sm;
+  }
+  .error-text {
+    @apply text-xs text-danger mt-2;
+  }
+
+  /* ─── Tableaux ─────────────────────────────────── */
+  .table-wrap {
+    @apply overflow-x-auto;
+  }
+  .data-table {
+    @apply w-full;
+  }
+  .th {
+    @apply text-left text-xs font-medium text-warm-muted px-4 py-2.5 border-b border-warm-border bg-subtle/50;
+  }
+  .td {
+    @apply px-4 py-3 text-sm border-b border-warm-border/70;
+  }
+  .row-hover {
+    @apply hover:bg-subtle/50;
+  }
+  .num {
+    @apply text-right tabular-nums;
+  }
+  .actions {
+    @apply text-right whitespace-nowrap;
+  }
+
+  /* ─── Liste de proprietes (dl) ─────────────────── */
+  .props {
+    @apply grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm;
+  }
+  .props dt {
+    @apply text-warm-muted;
+  }
+
+  /* ─── Divers ───────────────────────────────────── */
+  .kbd {
+    @apply px-1.5 py-0.5 bg-subtle rounded text-[11px] font-mono text-warm-muted border border-warm-border;
+  }
+  .code-block {
+    @apply bg-subtle rounded-lg p-3 text-xs overflow-x-auto font-mono;
+  }
+  .notice {
+    @apply text-xs rounded-lg px-3 py-2;
+  }
+  .notice-warn {
+    @apply notice text-warn bg-warn-soft;
+  }
+  .notice-danger {
+    @apply notice text-danger bg-danger-soft;
+  }
+  .hide-sm {
+    @apply hidden md:table-cell;
+  }
+  .hide-md {
+    @apply hidden lg:table-cell;
+  }
+}

@@ -1,0 +1,24 @@
+.badge {
+  @apply inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full font-medium whitespace-nowrap;
+}
+.dot {
+  @apply w-1.5 h-1.5 rounded-full bg-current animate-pulse;
+}
+.green {
+  @apply bg-moss-light text-forest;
+}
+.yellow {
+  @apply bg-warn-soft text-warn;
+}
+.red {
+  @apply bg-danger-soft text-danger;
+}
+.blue {
+  @apply bg-info-soft text-info;
+}
+.purple {
+  @apply bg-accent-soft text-accent;
+}
+.gray {
+  @apply bg-subtle text-warm-muted;
+}

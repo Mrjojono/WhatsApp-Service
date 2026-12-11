@@ -1,0 +1,30 @@
+.dir {
+  @apply w-8 pr-0;
+}
+.in {
+  @apply text-info flex;
+}
+.out {
+  @apply text-forest flex;
+}
+.clickable {
+  @apply cursor-pointer;
+}
+.who {
+  @apply font-medium truncate max-w-40;
+}
+.sub {
+  @apply text-xs text-warm-muted;
+}
+.preview {
+  @apply max-w-md;
+}
+.text {
+  @apply truncate text-warm-muted;
+}
+.tag {
+  @apply text-[10px] text-warm-muted inline-flex items-center gap-1;
+}
+.nowrap {
+  @apply whitespace-nowrap;
+}

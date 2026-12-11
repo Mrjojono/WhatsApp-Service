@@ -1,6 +1,6 @@
 import type { Config } from "tailwindcss"
 
-// Couleurs definies en variables CSS (src/app.css) : theme clair / sombre sans dupliquer les classes.
+// Couleurs definies en variables CSS (src/styles/tokens.css) : theme clair / sombre sans dupliquer les classes.
 const v = (name: string) => `rgb(var(--${name}) / <alpha-value>)`
 
 export default {
@@ -26,6 +26,8 @@ export default {
         "warn-soft": v("warn-soft"),
         info: v("info"),
         "info-soft": v("info-soft"),
+        accent: v("accent"),
+        "accent-soft": v("accent-soft"),
       },
       fontFamily: {
         sans: ['"Inter"', "system-ui", "sans-serif"],

@@ -1,0 +1,21 @@
+.stat {
+  @apply p-5 block;
+}
+.clickable {
+  @apply hover:border-sage/60 transition-colors;
+}
+.head {
+  @apply flex items-center gap-2 text-warm-muted mb-3;
+}
+.label-text {
+  @apply text-xs font-medium uppercase tracking-wide;
+}
+.value {
+  @apply text-2xl font-semibold text-warm-text tabular-nums;
+}
+.alert {
+  @apply text-danger;
+}
+.sub {
+  @apply text-xs text-warm-muted mt-1;
+}

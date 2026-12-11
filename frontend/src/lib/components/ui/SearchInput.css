@@ -1,0 +1,9 @@
+.search {
+  @apply relative flex-1 min-w-48 max-w-sm;
+}
+.glyph {
+  @apply absolute left-3 top-1/2 -translate-y-1/2 text-warm-muted pointer-events-none flex;
+}
+.field {
+  @apply pl-9;
+}

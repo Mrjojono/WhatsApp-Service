@@ -1,0 +1,6 @@
+.read {
+  @apply text-info inline-flex;
+}
+.failed {
+  @apply text-danger inline-flex;
+}

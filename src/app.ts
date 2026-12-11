@@ -20,15 +20,19 @@ import {
   type ZodTypeProvider,
 } from "fastify-type-provider-zod"
 import { env } from "./config/env.js"
+import { randomToken } from "./infra/crypto.js"
 import { AppError } from "./infra/errors.js"
+import { envelope } from "./infra/http.js"
 import { logger } from "./infra/logger.js"
 import { Prisma, prisma } from "./infra/prisma.js"
 import apiKeyRoutes from "./modules/api-keys/api-keys.routes.js"
+import auditRoutes from "./modules/audit/audit.routes.js"
 import authPlugin from "./modules/auth/auth.plugin.js"
 import contactRoutes from "./modules/contacts/contacts.routes.js"
 import eventsRoutes from "./modules/events/events.routes.js"
 import mediaRoutes from "./modules/media/media.routes.js"
 import messageRoutes from "./modules/messages/messages.routes.js"
+import { metricsPlugin } from "./modules/metrics/metrics.js"
 import { sendQueue } from "./modules/messages/send.queue.js"
 import sessionRoutes from "./modules/sessions/sessions.routes.js"
 import statsRoutes from "./modules/stats/stats.routes.js"
@@ -43,35 +47,51 @@ export async function buildApp() {
     disableRequestLogging: true,
     trustProxy: true,
     bodyLimit: 4 * 1024 * 1024,
+    // Identifiant de requete : repris de X-Request-Id s'il est sain, sinon genere
+    requestIdHeader: "x-request-id",
+    genReqId: () => `req_${randomToken(10)}`,
   }).withTypeProvider<ZodTypeProvider>()
 
   app.setValidatorCompiler(validatorCompiler)
   app.setSerializerCompiler(serializerCompiler)
 
-  // ─── Erreurs : format unique { error, code, details? } ───────────
+  // ─── Format de reponse : { success, data, meta? } / { success: false, error } ───
+  const fail = (request: { id: string }, code: string, message: string, details?: unknown) => ({
+    success: false as const,
+    error: { code, message, requestId: request.id, ...(details !== undefined ? { details } : {}) },
+  })
+
+  app.addHook("onRequest", async (request, reply) => {
+    if (!/^[\w-]{1,64}$/.test(request.id)) request.id = `req_${randomToken(10)}`
+    reply.header("X-Request-Id", request.id)
+  })
+
+  app.addHook("preSerialization", async (request, _reply, payload) =>
+    request.url.startsWith("/api/") ? envelope(payload) : payload,
+  )
+
   app.setErrorHandler((err: FastifyError, request, reply) => {
     if (hasZodFastifySchemaValidationErrors(err)) {
-      return reply.status(400).send({
-        error: "Requete invalide",
-        code: "validation_error",
-        details: err.validation.map((v) => ({
-          path: `${err.validationContext ?? ""}${v.instancePath}`,
-          message: v.message,
-        })),
-      })
+      return reply.status(400).send(
+        fail(
+          request,
+          "VALIDATION_ERROR",
+          "Requete invalide",
+          err.validation.map((v) => ({ path: `${err.validationContext ?? ""}${v.instancePath}`, message: v.message })),
+        ),
+      )
     }
-    if (err instanceof AppError) {
-      return reply.status(err.status).send({ error: err.message, code: err.code, details: err.details })
-    }
+    if (err instanceof AppError) return reply.status(err.status).send(fail(request, err.code, err.message, err.details))
     if (err instanceof Prisma.PrismaClientKnownRequestError) {
-      if (err.code === "P2025") return reply.status(404).send({ error: "Ressource introuvable", code: "not_found" })
-      if (err.code === "P2002") return reply.status(409).send({ error: "Cette ressource existe deja", code: "conflict" })
+      if (err.code === "P2025") return reply.status(404).send(fail(request, "NOT_FOUND", "Ressource introuvable"))
+      if (err.code === "P2002") return reply.status(409).send(fail(request, "CONFLICT", "Cette ressource existe deja"))
     }
     if (err.statusCode && err.statusCode < 500) {
-      return reply.status(err.statusCode).send({ error: err.message, code: err.code ?? "error" })
+      const code = (err.code ?? "ERROR").replace(/^FST_ERR_/, "").toUpperCase()
+      return reply.status(err.statusCode).send(fail(request, code, err.message))
     }
-    request.log.error({ err, url: request.url }, "Erreur interne")
-    return reply.status(500).send({ error: "Erreur interne du serveur", code: "internal_error" })
+    request.log.error({ err, url: request.url, requestId: request.id }, "Erreur interne")
+    return reply.status(500).send(fail(request, "INTERNAL_ERROR", "Erreur interne du serveur"))
   })
 
   app.addHook("onResponse", async (request, reply) => {
@@ -111,11 +131,7 @@ export async function buildApp() {
     timeWindow: "1 minute",
     keyGenerator: (request) => (request.auth ? `tenant:${request.auth.tenantId}` : `ip:${request.ip}`),
     allowList: (request) => !request.url.startsWith("/api/") || request.url.startsWith("/api/v1/events"),
-    errorResponseBuilder: (_req, ctx) => ({
-      statusCode: 429,
-      error: `Trop de requetes : limite de ${ctx.max} par minute`,
-      code: "rate_limited",
-    }),
+    errorResponseBuilder: (_req, ctx) => new AppError(429, "RATE_LIMITED", `Trop de requetes : limite de ${ctx.max} par minute`),
   })
 
   // ─── Routes API ────────────────────────────────────────────────
@@ -128,6 +144,8 @@ export async function buildApp() {
   await app.register(tenantRoutes)
   await app.register(statsRoutes)
   await app.register(eventsRoutes)
+  await app.register(auditRoutes)
+  await app.register(metricsPlugin)
 
   app.get("/health", { schema: { hide: true } }, async () => ({ status: "ok", uptime: Math.round(process.uptime()) }))
 
@@ -158,7 +176,7 @@ export async function buildApp() {
 
   app.setNotFoundHandler(async (request, reply) => {
     if (request.url.startsWith("/api/") || !hasFrontend || request.method !== "GET") {
-      return reply.status(404).send({ error: "Route introuvable", code: "not_found" })
+      return reply.status(404).send(fail(request, "NOT_FOUND", "Route introuvable"))
     }
     // URLs propres : /dashboard -> dashboard.html, sinon fallback SPA
     const pathname = decodeURIComponent(new URL(request.url, "http://x").pathname).replace(/\/+$/, "")

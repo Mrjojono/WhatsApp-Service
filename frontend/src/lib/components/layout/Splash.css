@@ -1,0 +1,6 @@
+.splash {
+  @apply h-screen flex items-center justify-center;
+}
+.pulse {
+  @apply flex text-forest animate-pulse scale-150;
+}

@@ -3,13 +3,17 @@
  *
  * Chaque session a :
  *  - un etat VOULU en base (desiredState = running | stopped) : decide si on reconnecte ;
- *  - un etat REEL (status) : starting | qr | connected | reconnecting | disconnected | logged_out.
+ *  - un etat REEL (status) : created | connecting | qr_required | connected | reconnecting | disconnected | failed.
  *
  * Regles :
  *  - arret volontaire (stop/logout/shutdown) => jamais de reconnexion automatique ;
  *  - coupure reseau => reconnexion avec backoff exponentiel (1s, 2s, 4s... max 60s) ;
  *  - QR jamais scanne => la session s'arrete (status disconnected, raison qr_timeout) ;
- *  - telephone deconnecte (loggedOut) => credentials supprimes, status logged_out.
+ *  - telephone deconnecte (loggedOut) => credentials supprimes, status failed (raison logged_out) :
+ *    intervention requise (relier l'appareil).
+ *
+ * Chaque changement d'etat est historise (SessionEvent) et publie sur le bus
+ * (session.status + session.connected / session.disconnected / session.qr_updated).
  */
 import { EventEmitter } from "node:events"
 import {
@@ -32,7 +36,7 @@ import {
 import type { Boom } from "@hapi/boom"
 import qrcode from "qrcode"
 import { env } from "../../config/env.js"
-import { tooMany, unavailable } from "../../infra/errors.js"
+import { sessionNotConnected, tooMany } from "../../infra/errors.js"
 import { bus } from "../../infra/events.js"
 import { baileysLogger, logger as rootLogger } from "../../infra/logger.js"
 import { prisma } from "../../infra/prisma.js"
@@ -41,7 +45,14 @@ import { buildInteractive, buildLegacyButtons, buildTextFallback, type ButtonDef
 
 const log = rootLogger.child({ module: "sessions" })
 
-export type SessionStatus = "starting" | "qr" | "connected" | "reconnecting" | "disconnected" | "logged_out"
+export type SessionStatus =
+  | "created"
+  | "connecting"
+  | "qr_required"
+  | "connected"
+  | "reconnecting"
+  | "disconnected"
+  | "failed"
 
 const MAX_BACKOFF_MS = 60_000
 const VERSION_TTL_MS = 6 * 3600_000
@@ -93,7 +104,7 @@ type SessionUpdate = Partial<{
 
 class ManagedSession {
   sock: WASocket | null = null
-  status: SessionStatus = "starting"
+  status: SessionStatus = "connecting"
   private stopping = false
   private attempts = 0
   private reconnectTimer: NodeJS.Timeout | null = null
@@ -165,10 +176,10 @@ class ManagedSession {
         if (!this.pairingRequested) {
           this.pairingRequested = true
           const code = await sock.requestPairingCode(this.pairingPhone)
-          await this.setStatus("qr", { pairingCode: code, qrCode: null, qrRaw: null })
+          await this.setStatus("qr_required", { pairingCode: code, qrCode: null, qrRaw: null })
         }
       } else {
-        await this.setStatus("qr", { qrCode: await qrcode.toDataURL(u.qr), qrRaw: u.qr })
+        await this.setStatus("qr_required", { qrCode: await qrcode.toDataURL(u.qr), qrRaw: u.qr })
       }
     }
 
@@ -197,11 +208,11 @@ class ManagedSession {
       if (code === DisconnectReason.loggedOut) {
         log.warn({ sessionId: this.id }, "Telephone deconnecte (logout) : credentials supprimes")
         await clearAuthState(this.id)
-        await this.manager.finalize(this, "logged_out", "logged_out")
+        await this.manager.finalize(this, "failed", "logged_out")
         return
       }
 
-      if (!wasRegistered && this.status === "qr" && code === DisconnectReason.timedOut) {
+      if (!wasRegistered && this.status === "qr_required" && code === DisconnectReason.timedOut) {
         log.info({ sessionId: this.id }, "QR expire sans scan : session arretee")
         await this.manager.finalize(this, "disconnected", "qr_timeout")
         return
@@ -247,8 +258,12 @@ class ManagedSession {
   }
 }
 
+const DOWN_STATES = new Set(["reconnecting", "disconnected", "failed"])
+
 export class SessionManager extends EventEmitter {
   private sessions = new Map<string, ManagedSession>()
+  /** Dernier etat publie par session (evite d'historiser chaque tentative de reconnexion) */
+  private lastStatus = new Map<string, string>()
 
   /** Persiste l'etat d'une session et le publie sur le bus d'evenements. */
   async persist(sessionId: string, tenantId: string, data: SessionUpdate) {
@@ -256,14 +271,32 @@ export class SessionManager extends EventEmitter {
       log.error({ sessionId, err: err.message }, "Echec mise a jour session")
     })
     if (data.status) {
-      bus.publish("session.status", tenantId, {
+      const previous = this.lastStatus.get(sessionId)
+      this.lastStatus.set(sessionId, data.status)
+      const changed = previous !== data.status
+      if (changed) {
+        await prisma.sessionEvent
+          .create({ data: { sessionId, tenantId, status: data.status, reason: data.lastDisconnectReason ?? null } })
+          .catch(() => undefined)
+      }
+      const payload = {
         sessionId,
         status: data.status,
         phoneNumber: data.phoneNumber ?? undefined,
         reason: data.lastDisconnectReason ?? undefined,
         hasQr: !!data.qrCode,
         pairingCode: data.pairingCode ?? undefined,
-      })
+      }
+      if (changed || data.status === "qr_required") bus.publish("session.status", tenantId, payload)
+      const specific =
+        data.status === "connected"
+          ? "session.connected"
+          : data.status === "qr_required"
+            ? "session.qr_updated"
+            : DOWN_STATES.has(data.status) && !DOWN_STATES.has(previous ?? "")
+              ? "session.disconnected"
+              : null
+      if (specific) bus.publish(specific, tenantId, payload)
     }
   }
 
@@ -323,7 +356,7 @@ export class SessionManager extends EventEmitter {
     const s = new ManagedSession(sessionId, tenantId, this, opts.pairingPhone)
     this.sessions.set(sessionId, s)
     await this.persist(sessionId, tenantId, {
-      status: "starting",
+      status: "connecting",
       desiredState: "running",
       lastDisconnectReason: null,
       pairingCode: null,
@@ -341,7 +374,7 @@ export class SessionManager extends EventEmitter {
     if (s) await s.stop(!!opts.logout)
     if (opts.logout) await clearAuthState(sessionId)
     await this.persist(sessionId, tenantId, {
-      status: opts.logout ? "logged_out" : "disconnected",
+      status: "disconnected",
       desiredState: "stopped",
       lastDisconnectReason: opts.logout ? "logout" : "stopped",
       qrCode: null,
@@ -384,7 +417,7 @@ export class SessionManager extends EventEmitter {
   private socketFor(sessionId: string): WASocket {
     const s = this.sessions.get(sessionId)
     if (!s?.sock || s.status !== "connected") {
-      throw unavailable(`Session ${sessionId} non connectee (statut : ${s?.status ?? "arretee"})`)
+      throw sessionNotConnected(`Session ${sessionId} non connectee (statut : ${s?.status ?? "arretee"})`)
     }
     return s.sock
   }

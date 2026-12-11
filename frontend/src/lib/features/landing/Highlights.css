@@ -1,0 +1,12 @@
+.highlights {
+  @apply max-w-6xl mx-auto px-4 py-16 grid md:grid-cols-3 gap-6;
+}
+.item {
+  @apply flex gap-3;
+}
+.glyph {
+  @apply text-forest flex;
+}
+.text {
+  @apply text-sm;
+}

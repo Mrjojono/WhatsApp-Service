@@ -1,0 +1,15 @@
+.hero {
+  @apply max-w-6xl mx-auto px-4 pt-20 pb-16 grid lg:grid-cols-2 gap-12 items-center;
+}
+.eyebrow {
+  @apply text-xs font-medium text-forest uppercase tracking-wider mb-4;
+}
+.title {
+  @apply text-4xl sm:text-5xl font-semibold leading-tight tracking-tight;
+}
+.lead {
+  @apply text-lg text-warm-muted mt-5 max-w-lg;
+}
+.cta {
+  @apply flex flex-wrap gap-3 mt-8;
+}

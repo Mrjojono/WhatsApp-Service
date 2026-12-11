@@ -2,25 +2,32 @@
  * Bus d'evenements interne (in-process).
  * Les modules publient ici (session connectee, message recu, statut...) ;
  * les webhooks et le flux temps reel (SSE) s'y abonnent.
+ *
+ * Un evenement a le meme format partout (webhook, SSE) :
+ *   { id: "evt_...", type, createdAt, tenantId, data }
  */
 import { EventEmitter } from "node:events"
+import { randomToken } from "./crypto.js"
 
-export const WEBHOOK_EVENTS = [
-  "message.received",
-  "message.sent",
-  "message.delivered",
-  "message.read",
-  "message.failed",
-  "session.status",
+export const EVENT_TYPES = [
+  "message.received", // nouveau message entrant
+  "message.status", // changement de statut : sent | delivered | read
+  "message.failed", // echec definitif d'envoi
+  "message.reaction", // reaction recue
+  "session.connected",
+  "session.disconnected", // perte de connexion (reconnexion en cours ou non : voir data.status)
+  "session.qr_updated", // nouveau QR code / code d'appairage
+  "session.status", // tout changement d'etat (vue generale)
 ] as const
 
-export type DomainEventName = (typeof WEBHOOK_EVENTS)[number]
+export type EventType = (typeof EVENT_TYPES)[number]
 
 export interface DomainEvent<T = Record<string, unknown>> {
-  event: DomainEventName
+  id: string
+  type: EventType
+  createdAt: string
   tenantId: string
   data: T
-  timestamp: string
 }
 
 class EventBus {
@@ -30,9 +37,10 @@ class EventBus {
     this.emitter.setMaxListeners(1000)
   }
 
-  publish(event: DomainEventName, tenantId: string, data: Record<string, unknown>) {
-    const evt: DomainEvent = { event, tenantId, data, timestamp: new Date().toISOString() }
+  publish(type: EventType, tenantId: string, data: Record<string, unknown>): DomainEvent {
+    const evt: DomainEvent = { id: `evt_${randomToken(12)}`, type, createdAt: new Date().toISOString(), tenantId, data }
     this.emitter.emit("event", evt)
+    return evt
   }
 
   /** Retourne une fonction de desabonnement. */

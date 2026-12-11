@@ -1,0 +1,9 @@
+.list {
+  @apply space-y-2 text-sm;
+}
+.row {
+  @apply flex justify-between;
+}
+.last {
+  @apply border-t border-warm-border pt-2;
+}

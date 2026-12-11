@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { hmacSha256, safeEqual } from "../../src/infra/crypto.js"
+import { decryptJson, encryptJson, hmacSha256, isEncrypted, safeEqual } from "../../src/infra/crypto.js"
+import { envelope, paginated, withMeta } from "../../src/infra/http.js"
 import { assertPublicUrl, isPrivateIp } from "../../src/infra/net.js"
 import { chatIdToJid, jidToChatId, normalizeChatId } from "../../src/infra/phone.js"
 import { parseContactsCsv } from "../../src/modules/contacts/contacts.service.js"
@@ -44,15 +45,40 @@ describe("crypto & signatures", () => {
     expect(safeEqual("abc", "abd")).toBe(false)
     expect(safeEqual("abc", "abcd")).toBe(false)
   })
-  it("signature webhook = HMAC SHA-256 du corps", () => {
-    expect(sign("secret", "{}")).toBe(`sha256=${hmacSha256("secret", "{}")}`)
+  it("signature webhook v1 = HMAC SHA-256 de timestamp.corps", () => {
+    expect(sign("secret", 1700000000, "{}")).toBe(`v1=${hmacSha256("secret", "1700000000.{}")}`)
+    expect(sign("secret", 1700000001, "{}")).not.toBe(sign("secret", 1700000000, "{}"))
   })
-  it("payload message.received garde les champs historiques", () => {
-    const p = buildPayload(
-      { event: "message.received", timestamp: "t", data: { externalId: "X1", payload: { selectedButtonId: "yes" } } },
-      "dlv_1",
-    )
-    expect(p).toMatchObject({ id: "dlv_1", event: "message.received", data: { msgId: "X1", selectedButtonId: "yes" } })
+  it("payload message.received : format evenement + alias", () => {
+    const p = buildPayload({
+      id: "evt_1",
+      type: "message.received",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      tenantId: "t1",
+      data: { id: "m1", chatId: "228", body: "Salut", payload: { selectedButtonId: "yes" } },
+    })
+    expect(p).toMatchObject({
+      id: "evt_1",
+      type: "message.received",
+      tenantId: "t1",
+      data: { messageId: "m1", from: "228", text: "Salut", selectedButtonId: "yes" },
+    })
+  })
+  it("chiffrement AES-256-GCM : aller-retour, detection d'alteration, compat donnees en clair", () => {
+    const sealed = encryptJson("un-secret-de-test-assez-long", "p", { a: 1, b: "x" })
+    expect(isEncrypted(sealed)).toBe(true)
+    expect(JSON.stringify(sealed)).not.toContain('"x"')
+    expect(decryptJson("un-secret-de-test-assez-long", "p", sealed)).toEqual({ a: 1, b: "x" })
+    expect(() => decryptJson("autre-secret-de-test-assez-long", "p", sealed)).toThrow()
+    expect(() => decryptJson("un-secret-de-test-assez-long", "p", { ...sealed, data: Buffer.from("x").toString("base64") })).toThrow()
+    expect(decryptJson("s", "p", { plain: true })).toEqual({ plain: true })
+  })
+  it("enveloppe de reponse", () => {
+    expect(envelope({ id: 1 })).toEqual({ success: true, data: { id: 1 } })
+    expect(envelope(withMeta([1], { hasMore: false }))).toEqual({ success: true, data: [1], meta: { hasMore: false } })
+    expect((envelope(paginated([1, 2], { page: 1, limit: 2, total: 3 })) as { meta: unknown }).meta).toEqual({ page: 1, limit: 2, total: 3, totalPages: 2 })
+    const error = { success: false, error: { code: "X" } }
+    expect(envelope(error)).toBe(error)
   })
   it("liens medias signes : valides, alteres, expires", () => {
     const url = new URL(mediaService.signedUrl("med_1", 60))

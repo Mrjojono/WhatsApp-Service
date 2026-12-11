@@ -20,7 +20,7 @@ export async function getApp() {
 
 export async function resetDb() {
   await prisma.$executeRawUnsafe(
-    `TRUNCATE "WebhookDelivery", "Webhook", "Message", "Media", "Contact", "WaAuthKey", "WaSession", "ApiKey", "Tenant" CASCADE`,
+    `TRUNCATE "AuditLog", "SessionEvent", "WebhookDelivery", "Webhook", "Message", "Media", "Contact", "WaAuthKey", "WaSession", "ApiKey", "Tenant" CASCADE`,
   )
   await sendQueue.obliterate({ force: true })
   await deliveryQueue.obliterate({ force: true })
@@ -63,3 +63,9 @@ export function mockWhatsApp() {
   })
   return { connected, sent }
 }
+
+type Injected = { json: () => any }
+/** Contenu `data` d'une reponse { success: true, data } */
+export const data = (res: Injected) => res.json().data
+/** Erreur d'une reponse { success: false, error } */
+export const err = (res: Injected) => res.json().error

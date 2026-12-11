@@ -1,0 +1,9 @@
+.section {
+  @apply flex flex-col gap-3 scroll-mt-20;
+}
+.h1 {
+  @apply text-2xl font-semibold;
+}
+.h2 {
+  @apply text-lg font-semibold;
+}

@@ -1,0 +1,9 @@
+.links {
+  @apply grid sm:grid-cols-2 gap-4;
+}
+.link-card {
+  @apply p-5 hover:border-sage/60 flex items-center gap-3 text-sm font-medium;
+}
+.glyph {
+  @apply text-forest flex;
+}

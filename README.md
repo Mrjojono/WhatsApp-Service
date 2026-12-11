@@ -51,21 +51,28 @@ src/
 │   ├── api-keys/           clés API (sha256, préfixe visible, expiration, révocation)
 │   ├── tenants/            gestion des clients (admin)
 │   ├── whatsapp/           SessionManager (Baileys), état d'auth dans PostgreSQL, parsing entrant, contenu sortant
-│   ├── sessions/           API des sessions (création, QR, appairage, start/stop/logout)
+│   ├── sessions/           API des sessions (création, QR, appairage, connect/disconnect/logout, historique)
 │   ├── messages/           envoi, file BullMQ, programmation, diffusion, conversations, statuts
 │   ├── media/              upload, stockage, liens signés
 │   ├── webhooks/           abonnements, livraisons signées et relances (BullMQ)
 │   ├── contacts/           carnet, tags, import CSV
-│   ├── stats/              statistiques
+│   ├── stats/              statistiques, consommation (/usage), métriques Prometheus (/metrics)
+│   ├── audit/              journal des actions sensibles
 │   └── events/             flux SSE
 └── cli/                    CLI wsvc
 frontend/                   dashboard SvelteKit 2 / Svelte 5 (statique, servi par le backend)
+├── src/styles/             tokens (couleurs clair/sombre), styles de base, classes partagées
+├── src/lib/api/            client HTTP, flux SSE, types de l'API
+├── src/lib/state/          état global (auth, thème, toasts, temps réel)
+├── src/lib/components/     ui/ (composants réutilisables), layout/ (shell), charts/
+├── src/lib/features/<x>/   un dossier par écran : x.svelte.ts (logique) + Composant.svelte + Composant.css
+└── src/routes/             pages minces : assemblent les composants d'une feature
 test/                       tests unitaires et d'intégration (vitest, vraie base de test)
 ```
 
 - **PostgreSQL** stocke tout : tenants, clés, sessions avec leurs identifiants WhatsApp, messages, contacts, webhooks et médias (métadonnées).
 - **Redis / BullMQ** gère les files d'envoi (débit limité, relances, envois programmés) et de livraison des webhooks.
-- Chaque message a une ligne en base dès sa création. Son statut évolue : `scheduled` → `queued` → `sending` → `sent` → `delivered` → `read`, ou bien `failed` ou `cancelled`. Les messages entrants ont le statut `received`.
+- Chaque message a une ligne en base dès sa création. Son statut évolue : `scheduled` → `queued` → `processing` → `sent` → `delivered` → `read`, ou bien `failed` ou `cancelled`. Les messages entrants ont le statut `received`.
 - Le service doit tourner en **une seule instance** : une connexion WhatsApp ne peut vivre que dans un seul processus.
 
 ## API
@@ -75,14 +82,15 @@ Toutes les routes `/api/v1/*` exigent l'en-tête `X-API-Key`. La référence com
 | Domaine | Routes principales |
 |---|---|
 | Compte | `GET /api/v1/me` |
-| Sessions | `GET/POST /api/v1/sessions`, `GET/PATCH/DELETE /api/v1/sessions/:id`, `POST /api/v1/sessions/:id/start\|stop\|logout` |
-| Messages | `POST /api/v1/messages`, `POST /api/v1/messages/broadcast`, `GET /api/v1/messages`, `GET /api/v1/messages/scheduled`, `POST /api/v1/messages/:id/cancel\|retry`, `GET /api/v1/broadcasts/:id` |
+| Sessions | `GET/POST /api/v1/sessions`, `GET/PATCH/DELETE /api/v1/sessions/:id`, `GET /api/v1/sessions/:id/qr\|events`, `POST /api/v1/sessions/:id/connect\|disconnect\|logout` |
+| Messages | `POST /api/v1/messages`, `POST /api/v1/messages/broadcast`, `GET /api/v1/messages`, `GET /api/v1/messages?status=scheduled`, `POST /api/v1/messages/:id/cancel\|retry`, `GET /api/v1/broadcasts/:id` |
 | Conversations | `GET /api/v1/conversations`, `GET /api/v1/conversations/:chatId/messages` |
 | Médias | `POST /api/v1/media` (multipart), `GET/DELETE /api/v1/media/:id` |
 | Contacts | `GET/POST /api/v1/contacts`, `POST /api/v1/contacts/import`, `GET /api/v1/contacts/tags`, `PATCH/DELETE /api/v1/contacts/:id` |
 | Webhooks | `GET/POST /api/v1/webhooks`, `PATCH/DELETE /api/v1/webhooks/:id`, `POST …/:id/test\|rotate-secret`, `GET …/:id/deliveries`, `POST /api/v1/webhooks/deliveries/:id/redeliver` |
 | Clés API | `GET/POST /api/v1/api-keys`, `PATCH/DELETE /api/v1/api-keys/:id` |
 | Temps réel | `GET /api/v1/events` (SSE) |
+| Suivi | `GET /api/v1/usage`, `GET /api/v1/audit-logs`, `GET /metrics` (Prometheus, Bearer `METRICS_TOKEN` ou clé admin) |
 | Admin | `/api/admin/tenants`, `/api/admin/api-keys`, `/api/admin/sessions`, `/api/admin/stats` |
 | Santé | `GET /health`, `GET /ready` |
 
@@ -90,17 +98,20 @@ Exemple :
 
 ```bash
 curl -X POST http://localhost:3000/api/v1/messages \
-  -H "X-API-Key: sk_..." -H "Content-Type: application/json" \
-  -d '{"to":"22890123456","text":"Bonjour !","idempotencyKey":"commande-42"}'
+  -H "X-API-Key: sk_live_..." -H "Content-Type: application/json" \
+  -H "Idempotency-Key: commande-42" -d '{"to":"22890123456","text":"Bonjour !"}'
 ```
 
 ### Webhooks
 
-Événements disponibles : `message.received`, `message.sent`, `message.delivered`, `message.read`, `message.failed` et `session.status`. Chaque requête porte trois en-têtes :
+Événements disponibles : `message.received`, `message.status` (sent, delivered, read), `message.failed`, `message.reaction`, `session.connected`, `session.disconnected`, `session.qr_updated` et `session.status`.
+
+Le corps est `{ "id": "evt_...", "type", "createdAt", "tenantId", "data" }`. Chaque requête porte ces en-têtes :
 
 - `X-Webhook-Event`
-- `X-Webhook-Id` (identifiant unique de la livraison)
-- `X-Webhook-Signature: sha256=<HMAC-SHA256(secret, corps brut)>`
+- `X-Webhook-Id` : l'identifiant de l'événement, identique à chaque tentative (pour dédoublonner)
+- `X-Webhook-Timestamp` : horodatage Unix en secondes
+- `X-Webhook-Signature: v1=<HMAC-SHA256(secret, "timestamp.corps brut")>`. Refusez les horodatages de plus de 5 minutes.
 
 Une réponse non-2xx, ou l'absence de réponse sous 10 s, déclenche une relance avec un délai croissant (6 tentatives par défaut).
 
@@ -151,4 +162,4 @@ La migration `20261211162900_v2_refonte` convertit les données existantes :
 - **Historique** : `MessageLog` est copié dans `Message` (statuts convertis). La table `Preference` est supprimée. Les webhooks dont le transfert était désactivé (`forward.enabled=false`) sont désactivés.
 - **MongoDB n'est plus utilisé.** Les identifiants WhatsApp sont maintenant stockés dans PostgreSQL, donc chaque **session doit être reliée une fois** : rescannez le QR code depuis le dashboard ou avec `wsvc sessions qr <id>`.
 - **Clés API v1** (bcrypt) : les clés créées avec un préfixe restent valides. Les plus anciennes, sans préfixe, doivent être régénérées.
-- **Compatibilité API** : les anciennes routes `/api/v1/sessions/start|qr|stop` et `DELETE /api/v1/messages/scheduled/:id` sont toujours acceptées (dépréciées).
+- **Contrat API v2** : les réponses sont enveloppées (`{ success, data, meta }` / `{ success: false, error }`), les routes de session deviennent `connect|disconnect|logout`, la signature des webhooks passe en `v1=` avec horodatage, et les clés commencent par `sk_live_`. Les intégrations existantes doivent être adaptées.

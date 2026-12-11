@@ -2,14 +2,20 @@
  * Webhooks : abonnement aux evenements du bus, livraison fiable via BullMQ
  * (reessais exponentiels) et journal des livraisons consultable.
  *
- * Signature : en-tete X-Webhook-Signature = "sha256=" + HMAC_SHA256(secret, corps brut).
- * Le corps contient "timestamp" (signe) pour se proteger du rejeu.
+ * Corps : { id: "evt_...", type, createdAt, tenantId, data } (meme format que le flux SSE).
+ *
+ * En-tetes :
+ *   X-Webhook-Id         identifiant de l'evenement (identique a chaque tentative : deduplication)
+ *   X-Webhook-Timestamp  secondes Unix au moment de l'envoi
+ *   X-Webhook-Signature  "v1=" + HMAC_SHA256(secret, `${timestamp}.${corps brut}`)
+ * Le recepteur recalcule la signature et refuse un timestamp trop ancien (ex. > 5 min) :
+ * une requete interceptee ne peut donc pas etre rejouee plus tard.
  */
 import { Queue, Worker } from "bullmq"
 import { env } from "../../config/env.js"
 import { hmacSha256, randomToken } from "../../infra/crypto.js"
 import { notFound } from "../../infra/errors.js"
-import { bus, WEBHOOK_EVENTS, type DomainEvent } from "../../infra/events.js"
+import { bus, EVENT_TYPES, type DomainEvent } from "../../infra/events.js"
 import { logger } from "../../infra/logger.js"
 import { assertPublicUrl } from "../../infra/net.js"
 import { Prisma, prisma } from "../../infra/prisma.js"
@@ -43,21 +49,24 @@ export function serializeWebhook(w: WebhookRow, withSecret = false) {
   }
 }
 
-/** Corps envoye. Pour message.received, on garde les champs historiques (msgId, sessionId...). */
-export function buildPayload(evt: { event: string; timestamp: string; data: Record<string, unknown> }, deliveryId: string) {
+/** Corps envoye : l'evenement du bus, enrichi d'alias pratiques pour message.received. */
+export function buildPayload(evt: Pick<DomainEvent, "id" | "type" | "createdAt" | "tenantId" | "data">) {
   const data = { ...evt.data }
-  if (evt.event === "message.received") {
+  if (evt.type === "message.received" || evt.type === "message.reaction") {
     const payload = (data.payload ?? {}) as Record<string, unknown>
     Object.assign(data, {
-      msgId: data.externalId,
+      messageId: data.id,
+      from: data.chatId,
+      text: data.body,
       selectedButtonId: payload.selectedButtonId ?? undefined,
     })
   }
-  return { id: deliveryId, event: evt.event, timestamp: evt.timestamp, data }
+  return { id: evt.id, type: evt.type, createdAt: evt.createdAt, tenantId: evt.tenantId, data }
 }
 
-export function sign(secret: string, body: string) {
-  return `sha256=${hmacSha256(secret, body)}`
+/** Signature v1 : HMAC-SHA256 de "timestamp.corps". */
+export function sign(secret: string, timestamp: number, body: string) {
+  return `v1=${hmacSha256(secret, `${timestamp}.${body}`)}`
 }
 
 async function load(tenantId: string, id: string) {
@@ -134,8 +143,10 @@ export const webhooksService = {
   async test(tenantId: string, id: string) {
     const w = await load(tenantId, id)
     const delivery = await this.createDelivery(w.id, {
-      event: "webhook.test",
-      timestamp: new Date().toISOString(),
+      id: `evt_test_${randomToken(8)}`,
+      type: "webhook.test" as DomainEvent["type"],
+      createdAt: new Date().toISOString(),
+      tenantId,
       data: { message: "Ceci est un evenement de test", webhookId: w.id },
     })
     return this.deliver(delivery.id, { final: true })
@@ -147,24 +158,24 @@ export const webhooksService = {
     await prisma.webhookDelivery.update({ where: { id: d.id }, data: { status: "pending" } })
     await deliveryQueue.remove(d.id).catch(() => 0)
     await deliveryQueue.add("deliver", { deliveryId: d.id }, { jobId: d.id })
-    return { success: true }
+    return { id: d.id, status: "pending" }
   },
 
-  async createDelivery(webhookId: string, evt: { event: string; timestamp: string; data: Record<string, unknown> }) {
-    const delivery = await prisma.webhookDelivery.create({
-      data: { webhookId, event: evt.event, payload: {} },
-    })
-    const payload = buildPayload(evt, delivery.id)
-    return prisma.webhookDelivery.update({
-      where: { id: delivery.id },
-      data: { payload: payload as unknown as Prisma.InputJsonValue },
+  async createDelivery(webhookId: string, evt: Pick<DomainEvent, "id" | "type" | "createdAt" | "tenantId" | "data">) {
+    return prisma.webhookDelivery.create({
+      data: {
+        webhookId,
+        eventId: evt.id,
+        event: evt.type,
+        payload: buildPayload(evt) as unknown as Prisma.InputJsonValue,
+      },
     })
   },
 
   /** Evenement du bus -> une livraison par webhook abonne. */
   async dispatch(evt: DomainEvent) {
     const hooks = await prisma.webhook.findMany({
-      where: { tenantId: evt.tenantId, active: true, events: { hasSome: [evt.event, "*"] } },
+      where: { tenantId: evt.tenantId, active: true, events: { hasSome: [evt.type, "*"] } },
       select: { id: true },
     })
     for (const h of hooks) {
@@ -179,6 +190,7 @@ export const webhooksService = {
     if (!d) return { success: false, error: "Livraison supprimee" }
 
     const body = JSON.stringify(d.payload)
+    const timestamp = Math.floor(Date.now() / 1000)
     const started = Date.now()
     let responseCode: number | null = null
     let error: string | null = null
@@ -189,9 +201,11 @@ export const webhooksService = {
         headers: {
           "Content-Type": "application/json",
           "User-Agent": "WhatsApp-Service/2.0",
-          "X-Webhook-Id": d.id,
+          "X-Webhook-Id": d.eventId,
+          "X-Webhook-Delivery-Id": d.id,
           "X-Webhook-Event": d.event,
-          "X-Webhook-Signature": sign(d.webhook.secret, body),
+          "X-Webhook-Timestamp": String(timestamp),
+          "X-Webhook-Signature": sign(d.webhook.secret, timestamp, body),
         },
         body,
         redirect: "manual",
@@ -223,7 +237,7 @@ export const webhooksService = {
 /** Abonne les webhooks au bus et demarre le worker de livraison. */
 export function startWebhookDispatcher() {
   const unsubscribe = bus.subscribe((evt) => {
-    webhooksService.dispatch(evt).catch((err: Error) => log.error({ err: err.message, event: evt.event }, "Echec dispatch webhook"))
+    webhooksService.dispatch(evt).catch((err: Error) => log.error({ err: err.message, event: evt.type }, "Echec dispatch webhook"))
   })
 
   const worker = new Worker<{ deliveryId: string }>(
@@ -245,4 +259,4 @@ export function startWebhookDispatcher() {
   }
 }
 
-export const VALID_EVENTS = [...WEBHOOK_EVENTS, "*"] as const
+export const VALID_EVENTS = [...EVENT_TYPES, "*"] as const

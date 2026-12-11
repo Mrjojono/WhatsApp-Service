@@ -33,8 +33,8 @@ const eventsRoutes: FastifyPluginAsyncZod = async (app) => {
 
       const unsubscribe = bus.subscribe((evt) => {
         if (evt.tenantId !== tenantId) return
-        if (filter?.length && !filter.includes(evt.event)) return
-        res.write(`event: ${evt.event}\ndata: ${JSON.stringify(evt)}\n\n`)
+        if (filter?.length && !filter.includes(evt.type)) return
+        res.write(`id: ${evt.id}\nevent: ${evt.type}\ndata: ${JSON.stringify(evt)}\n\n`)
       })
       const heartbeat = setInterval(() => res.write(": ping\n\n"), 25_000)
 

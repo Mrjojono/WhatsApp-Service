@@ -5,6 +5,9 @@
  * - creds : colonne JSON de WaSession
  * - cles Signal : table WaAuthKey (une ligne par cle), ecrites par lots
  *   via INSERT ... ON CONFLICT, dans l'ordre d'arrivee (file d'ecriture par session).
+ * - tout est chiffre au repos (AES-256-GCM, cle derivee de APP_SECRET) ; les valeurs
+ *   anterieures non chiffrees restent lisibles et sont rechiffrees a la prochaine ecriture.
+ *   Changer APP_SECRET rend les sessions existantes illisibles (il faut les relier).
  */
 import {
   BufferJSON,
@@ -14,10 +17,18 @@ import {
   type AuthenticationState,
   type SignalDataTypeMap,
 } from "baileys"
+import { env } from "../../config/env.js"
+import { decryptJson, encryptJson } from "../../infra/crypto.js"
 import { Prisma, prisma } from "../../infra/prisma.js"
 
+const PURPOSE = "wa-auth-state"
 const toJson = (value: unknown) => JSON.parse(JSON.stringify(value, BufferJSON.replacer))
-const fromJson = <T>(value: unknown): T => JSON.parse(JSON.stringify(value), BufferJSON.reviver) as T
+/** Valeur Baileys -> JSON chiffre (stockable en jsonb) */
+const seal = (value: unknown) => encryptJson(env.APP_SECRET, PURPOSE, toJson(value)) as unknown as Prisma.InputJsonValue
+/** JSON stocke (chiffre ou ancien format en clair) -> valeur Baileys */
+const fromJson = <T>(value: unknown): T =>
+  JSON.parse(JSON.stringify(decryptJson(env.APP_SECRET, PURPOSE, value)), BufferJSON.reviver) as T
+
 
 export async function usePostgresAuthState(sessionId: string) {
   const row = await prisma.waSession.findUnique({ where: { id: sessionId }, select: { creds: true } })
@@ -54,7 +65,7 @@ export async function usePostgresAuthState(sessionId: string) {
         const deletes: { type: string; id: string }[] = []
         for (const [type, entries] of Object.entries(data)) {
           for (const [id, value] of Object.entries(entries ?? {})) {
-            if (value) upserts.push({ type, id, value: toJson(value) })
+            if (value) upserts.push({ type, id, value: seal(value) })
             else deletes.push({ type, id })
           }
         }
@@ -78,7 +89,7 @@ export async function usePostgresAuthState(sessionId: string) {
   }
 
   const saveCreds = () =>
-    enqueue(() => prisma.waSession.update({ where: { id: sessionId }, data: { creds: toJson(state.creds) } }))
+    enqueue(() => prisma.waSession.update({ where: { id: sessionId }, data: { creds: seal(state.creds) } }))
 
   return { state, saveCreds, flush: () => enqueue(async () => undefined) }
 }

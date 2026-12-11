@@ -1,0 +1,33 @@
+.head {
+  @apply flex items-center justify-between mb-3;
+}
+.small {
+  @apply text-xs;
+}
+.empty {
+  @apply text-sm text-warm-muted py-6 text-center;
+}
+.list {
+  @apply space-y-2.5;
+}
+.item {
+  @apply flex items-center gap-3;
+}
+.dot {
+  @apply w-2 h-2 rounded-full shrink-0 bg-warm-border;
+}
+.online {
+  @apply bg-forest;
+}
+.pending {
+  @apply bg-warn;
+}
+.who {
+  @apply min-w-0 flex-1;
+}
+.name {
+  @apply text-sm truncate;
+}
+.phone {
+  @apply text-xs text-warm-muted;
+}

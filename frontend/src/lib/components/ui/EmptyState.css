@@ -1,0 +1,15 @@
+.empty {
+  @apply py-14 px-6 text-center;
+}
+.bubble {
+  @apply w-12 h-12 rounded-full bg-moss-light text-forest flex items-center justify-center mx-auto mb-4;
+}
+.title {
+  @apply text-sm font-medium text-warm-text;
+}
+.text {
+  @apply text-sm text-warm-muted mt-1 max-w-sm mx-auto;
+}
+.action {
+  @apply mt-4;
+}

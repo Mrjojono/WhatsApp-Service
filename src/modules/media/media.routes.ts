@@ -14,7 +14,7 @@ const mediaRoutes: FastifyPluginAsyncZod = async (app) => {
       if (!file) throw badRequest("Aucun fichier (champ multipart 'file')")
       const buffer = await file.toBuffer()
       const media = await mediaService.save(request.auth.tenantId, buffer, file.mimetype, file.filename || null, "upload")
-      return { media: serializeMedia(media) }
+      return serializeMedia(media)
     },
   )
 
@@ -34,7 +34,7 @@ const mediaRoutes: FastifyPluginAsyncZod = async (app) => {
     { schema: { tags: ["media"], summary: "Supprimer un media", params: idParams } },
     async (request) => {
       await mediaService.remove(request.params.id, request.auth.tenantId)
-      return { success: true }
+      return { id: request.params.id, deleted: true }
     },
   )
 

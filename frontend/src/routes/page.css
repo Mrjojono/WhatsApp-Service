@@ -1,0 +1,6 @@
+.landing {
+  @apply min-h-screen flex flex-col;
+}
+.main {
+  @apply flex-1;
+}

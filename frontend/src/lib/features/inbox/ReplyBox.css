@@ -1,0 +1,15 @@
+.reply {
+  @apply p-3 border-t border-warm-border bg-surface flex items-end gap-2;
+}
+.attach {
+  @apply cursor-pointer p-2.5;
+}
+.file-input {
+  @apply hidden;
+}
+.field {
+  @apply resize-none max-h-32;
+}
+.send {
+  @apply p-2.5;
+}

@@ -67,7 +67,13 @@ export class Client {
     }
   }
 
-  async request<T = any>(method: string, pathname: string, body?: unknown, query?: Record<string, unknown>): Promise<T> {
+  /** Requete brute : retourne l'enveloppe { success, data, meta }. */
+  async raw<T = any>(
+    method: string,
+    pathname: string,
+    body?: unknown,
+    query?: Record<string, unknown>,
+  ): Promise<{ data: T; meta?: Record<string, any> }> {
     const url = new URL(this.cfg.url + pathname)
     for (const [k, v] of Object.entries(query ?? {})) {
       if (v !== undefined && v !== null && v !== "") url.searchParams.set(k, String(v))
@@ -86,13 +92,13 @@ export class Client {
     } catch {
       /* reponse non JSON */
     }
-    if (!res.ok) {
-      const details = Array.isArray(data?.details)
-        ? "\n" + data.details.map((d: { path: string; message: string }) => `  - ${d.path}: ${d.message}`).join("\n")
-        : ""
-      throw new ApiError(`${data?.error ?? res.statusText} (HTTP ${res.status})${details}`, res.status, data)
-    }
-    return data as T
+    if (!res.ok) throw apiError(res, data)
+    return data
+  }
+
+  /** Requete : retourne directement `data`. */
+  async request<T = any>(method: string, pathname: string, body?: unknown, query?: Record<string, unknown>): Promise<T> {
+    return (await this.raw<T>(method, pathname, body, query)).data
   }
 
   get = <T = any>(p: string, query?: Record<string, unknown>) => this.request<T>("GET", p, undefined, query)
@@ -100,14 +106,14 @@ export class Client {
   patch = <T = any>(p: string, body: unknown) => this.request<T>("PATCH", p, body)
   del = <T = any>(p: string) => this.request<T>("DELETE", p)
 
-  async upload(filePath: string): Promise<{ media: { id: string; mimeType: string; fileName: string } }> {
+  async upload(filePath: string): Promise<{ id: string; mimeType: string; fileName: string }> {
     const buffer = readFileSync(filePath)
     const form = new FormData()
     form.append("file", new Blob([buffer], { type: guessMime(filePath) }), path.basename(filePath))
     const res = await fetch(`${this.cfg.url}/api/v1/media`, { method: "POST", headers: this.headers(), body: form })
     const data: any = await res.json().catch(() => ({}))
-    if (!res.ok) throw new ApiError(`${data.error ?? res.statusText} (HTTP ${res.status})`, res.status, data)
-    return data
+    if (!res.ok) throw apiError(res, data)
+    return data.data
   }
 
   /** Flux SSE : appelle onEvent pour chaque evenement jusqu'a interruption. */
@@ -132,6 +138,17 @@ export class Client {
       }
     }
   }
+}
+
+/** Erreur lisible a partir de { success: false, error: { code, message, requestId, details } } */
+function apiError(res: Response, body: any) {
+  const e = body?.error
+  const message = typeof e === "object" && e ? e.message : (e ?? res.statusText)
+  const details = Array.isArray(e?.details)
+    ? "\n" + e.details.map((d: { path?: string; message: string }) => `  - ${d.path ? `${d.path}: ` : ""}${d.message}`).join("\n")
+    : ""
+  const ref = e?.requestId ? ` [${e.code} · ${e.requestId}]` : ""
+  return new ApiError(`${message} (HTTP ${res.status})${ref}${details}`, res.status, body)
 }
 
 const MIME: Record<string, string> = {

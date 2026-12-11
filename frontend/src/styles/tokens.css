@@ -1,0 +1,54 @@
+/*
+ * Jetons de design : couleurs en triplets RGB (utilises par tailwind.config.ts via rgb(var(--x) / alpha)).
+ * Le theme sombre redefinit les memes variables : les composants n'ont jamais besoin de variantes `dark:`.
+ */
+:root {
+  --cream: 253 251 247;
+  --surface: 255 255 255;
+  --subtle: 245 243 238;
+  --forest: 94 150 40;
+  --on-forest: 255 255 255;
+  --sage: 127 186 62;
+  --moss: 196 227 146;
+  --moss-light: 226 240 200;
+  --text: 27 27 26;
+  --border: 232 228 217;
+  --muted: 107 107 104;
+  --danger: 200 50 40;
+  --danger-soft: 253 232 230;
+  --warn: 176 120 10;
+  --warn-soft: 254 243 214;
+  --info: 40 110 190;
+  --info-soft: 225 238 252;
+  --accent: 120 70 180;
+  --accent-soft: 240 232 250;
+  /* Series de graphiques (palette validee clair / sombre) */
+  --chart-out: 94 150 40;
+  --chart-in: 40 110 190;
+  color-scheme: light;
+}
+
+.dark {
+  --cream: 20 21 19;
+  --surface: 29 31 28;
+  --subtle: 39 42 37;
+  --forest: 140 200 80;
+  --on-forest: 18 24 12;
+  --sage: 160 214 100;
+  --moss: 70 100 40;
+  --moss-light: 44 60 30;
+  --text: 236 234 226;
+  --border: 52 56 49;
+  --muted: 160 160 150;
+  --danger: 245 110 100;
+  --danger-soft: 70 30 28;
+  --warn: 235 190 90;
+  --warn-soft: 66 52 20;
+  --info: 120 175 240;
+  --info-soft: 28 44 66;
+  --accent: 200 160 245;
+  --accent-soft: 50 36 70;
+  --chart-out: 111 170 54;
+  --chart-in: 90 155 230;
+  color-scheme: dark;
+}

@@ -27,6 +27,7 @@ const schema = z.object({
   ADMIN_KEY: z.string().min(12, "ADMIN_KEY doit faire au moins 12 caracteres"),
   // Secret pour signer les URLs de medias. Derive de ADMIN_KEY si absent (hors production).
   APP_SECRET: z.string().min(16).optional(),
+  METRICS_TOKEN: z.string().min(16).optional(),
   // URL publique du service (liens de medias dans les webhooks)
   PUBLIC_URL: z.string().url().optional(),
 

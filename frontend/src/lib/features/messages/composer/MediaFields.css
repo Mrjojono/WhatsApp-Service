@@ -1,0 +1,21 @@
+.media {
+  @apply space-y-3;
+}
+.sources {
+  @apply flex gap-2;
+}
+.file {
+  @apply flex items-center justify-between px-3 py-2 text-sm;
+}
+.file-name {
+  @apply truncate;
+}
+.dropzone {
+  @apply flex flex-col items-center justify-center gap-1 border-2 border-dashed border-warm-border rounded-lg py-6 text-sm text-warm-muted cursor-pointer hover:border-sage hover:bg-subtle/50;
+}
+.hidden-input {
+  @apply hidden;
+}
+.voice {
+  @apply mt-6;
+}

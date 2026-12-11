@@ -51,7 +51,7 @@ async function authenticate(request: FastifyRequest): Promise<AuthContext> {
     const targetId = Array.isArray(target) ? target[0] : target
     if (targetId) {
       const tenant = await prisma.tenant.findUnique({ where: { id: targetId }, select: { id: true } })
-      if (!tenant) throw new AppError(404, "not_found", "Tenant (X-Tenant-Id) introuvable")
+      if (!tenant) throw new AppError(404, "NOT_FOUND", "Tenant (X-Tenant-Id) introuvable")
       return { tenantId: tenant.id, isAdmin: true, apiKeyId: null }
     }
     return { tenantId: await ensureSystemTenant(), isAdmin: true, apiKeyId: null }
@@ -59,8 +59,8 @@ async function authenticate(request: FastifyRequest): Promise<AuthContext> {
 
   const match = await apiKeysService.verify(key)
   if (!match) throw unauthorized("Cle API invalide")
-  if (match.expiresAt && match.expiresAt < new Date()) throw unauthorized("Cle API expiree")
-  if (match.tenantStatus !== "active") throw forbidden("Compte suspendu")
+  if (match.expiresAt && match.expiresAt < new Date()) throw new AppError(401, "API_KEY_EXPIRED", "Cle API expiree")
+  if (match.tenantStatus !== "active") throw forbidden("Compte suspendu", "TENANT_SUSPENDED")
 
   void apiKeysService.touch(match.id, match.lastUsed)
   return { tenantId: match.tenantId, isAdmin: false, apiKeyId: match.id }
@@ -79,5 +79,5 @@ export default fp(
 
 /** preHandler a placer sur les routes reservees a l'administrateur. */
 export async function requireAdmin(request: FastifyRequest, _reply: FastifyReply) {
-  if (!request.auth?.isAdmin) throw forbidden("Acces reserve a l'administrateur")
+  if (!request.auth?.isAdmin) throw forbidden("Acces reserve a l'administrateur", "ADMIN_ONLY")
 }

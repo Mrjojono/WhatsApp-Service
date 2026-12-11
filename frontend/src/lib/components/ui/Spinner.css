@@ -1,0 +1,6 @@
+.spinner {
+  @apply flex flex-col items-center justify-center gap-3 py-10 text-sm text-warm-muted;
+}
+.spin {
+  @apply flex animate-spin;
+}

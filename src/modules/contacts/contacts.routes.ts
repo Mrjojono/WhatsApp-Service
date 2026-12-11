@@ -1,6 +1,8 @@
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod"
 import { z } from "zod"
 import { badRequest } from "../../infra/errors.js"
+import { paginated } from "../../infra/http.js"
+import { audit } from "../audit/audit.service.js"
 import { contactsService, parseContactsCsv } from "./contacts.service.js"
 
 const tags = ["contacts"]
@@ -27,27 +29,29 @@ const contactRoutes: FastifyPluginAsyncZod = async (app) => {
         }),
       },
     },
-    async (request) => contactsService.list(request.auth.tenantId, request.query),
+    async (request) => {
+      const res = await contactsService.list(request.auth.tenantId, request.query)
+      return paginated(res.items, { page: request.query.page, limit: request.query.limit, total: res.total })
+    },
   )
 
   app.get(
     "/api/v1/contacts/search",
     { schema: { tags, summary: "Recherche rapide (10 resultats)", querystring: z.object({ q: z.string().default("") }) } },
     async (request) => {
-      if (!request.query.q) return { contacts: [] }
-      const res = await contactsService.list(request.auth.tenantId, { q: request.query.q, page: 1, limit: 10 })
-      return { contacts: res.contacts }
+      if (!request.query.q) return []
+      return (await contactsService.list(request.auth.tenantId, { q: request.query.q, page: 1, limit: 10 })).items
     },
   )
 
-  app.get("/api/v1/contacts/tags", { schema: { tags, summary: "Tags utilises (avec nombre de contacts)" } }, async (request) => ({
-    tags: await contactsService.tags(request.auth.tenantId),
-  }))
+  app.get("/api/v1/contacts/tags", { schema: { tags, summary: "Tags utilises (avec nombre de contacts)" } }, async (request) =>
+    contactsService.tags(request.auth.tenantId),
+  )
 
   app.post(
     "/api/v1/contacts",
     { schema: { tags, summary: "Creer un contact (met a jour si le numero existe)", body: contactBody } },
-    async (request) => ({ success: true, contact: await contactsService.upsert(request.auth.tenantId, request.body) }),
+    async (request) => contactsService.upsert(request.auth.tenantId, request.body),
   )
 
   app.post(
@@ -71,14 +75,15 @@ const contactRoutes: FastifyPluginAsyncZod = async (app) => {
       }
       if (rows.length === 0) throw badRequest("Aucun contact valide", { errors: parseErrors })
       const res = await contactsService.import(request.auth.tenantId, rows)
-      return { success: true, ...res, errors: [...parseErrors, ...res.errors] }
+      await audit(request, { action: "contact.import", metadata: { created: res.created, updated: res.updated } })
+      return { ...res, errors: [...parseErrors, ...res.errors] }
     },
   )
 
   app.patch(
     "/api/v1/contacts/:id",
     { schema: { tags, summary: "Modifier un contact", params: idParams, body: contactBody.partial() } },
-    async (request) => ({ contact: await contactsService.update(request.auth.tenantId, request.params.id, request.body) }),
+    async (request) => contactsService.update(request.auth.tenantId, request.params.id, request.body),
   )
 
   app.delete(
@@ -86,7 +91,7 @@ const contactRoutes: FastifyPluginAsyncZod = async (app) => {
     { schema: { tags, summary: "Supprimer un contact", params: idParams } },
     async (request) => {
       await contactsService.remove(request.auth.tenantId, request.params.id)
-      return { success: true }
+      return { id: request.params.id, deleted: true }
     },
   )
 }

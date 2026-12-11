@@ -1,6 +1,8 @@
 /**
- * Erreurs metier. Toute erreur levee par un service avec un statut HTTP
- * est convertie en reponse JSON { error, code, details? } par le gestionnaire global.
+ * Erreurs metier. Toute erreur levee par un service avec un statut HTTP est convertie
+ * par le gestionnaire global en :
+ *   { success: false, error: { code, message, requestId, details? } }
+ * Les codes sont en MAJUSCULES_SNAKE et documentes dans l'OpenAPI.
  */
 export class AppError extends Error {
   constructor(
@@ -14,10 +16,12 @@ export class AppError extends Error {
   }
 }
 
-export const badRequest = (message: string, details?: unknown) => new AppError(400, "bad_request", message, details)
-export const unauthorized = (message = "Authentification requise") => new AppError(401, "unauthorized", message)
-export const forbidden = (message = "Acces refuse") => new AppError(403, "forbidden", message)
-export const notFound = (what: string) => new AppError(404, "not_found", `${what} introuvable`)
-export const conflict = (message: string, details?: unknown) => new AppError(409, "conflict", message, details)
-export const tooMany = (message: string) => new AppError(429, "limit_reached", message)
-export const unavailable = (message: string) => new AppError(503, "unavailable", message)
+export const badRequest = (message: string, details?: unknown) => new AppError(400, "BAD_REQUEST", message, details)
+export const unauthorized = (message = "Authentification requise") => new AppError(401, "UNAUTHORIZED", message)
+export const forbidden = (message = "Acces refuse", code = "FORBIDDEN") => new AppError(403, code, message)
+export const notFound = (what: string) => new AppError(404, "NOT_FOUND", `${what} introuvable`)
+export const conflict = (message: string, details?: unknown, code = "CONFLICT") => new AppError(409, code, message, details)
+export const unprocessable = (message: string, code = "UNPROCESSABLE", details?: unknown) =>
+  new AppError(422, code, message, details)
+export const tooMany = (message: string) => new AppError(429, "LIMIT_REACHED", message)
+export const sessionNotConnected = (message: string) => new AppError(409, "SESSION_NOT_CONNECTED", message)

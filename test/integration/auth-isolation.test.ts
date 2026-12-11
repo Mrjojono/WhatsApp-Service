@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest"
 import { prisma } from "../../src/infra/prisma.js"
-import { ADMIN, createTenant, fakeConnectedSession, getApp, mockWhatsApp, resetDb } from "./helpers.js"
+import { ADMIN, createTenant, data, err, fakeConnectedSession, getApp, mockWhatsApp, resetDb } from "./helpers.js"
 
 beforeEach(async () => {
   await resetDb()
@@ -17,10 +17,10 @@ describe("authentification", () => {
     expect((await app.inject({ url: "/api/v1/me", headers: { "x-api-key": "sk_nope" } })).statusCode).toBe(401)
 
     const { tenant, headers } = await createTenant("A")
-    expect((await app.inject({ url: "/api/v1/me", headers })).json().tenant.id).toBe(tenant.id)
+    expect(data(await app.inject({ url: "/api/v1/me", headers })).tenant.id).toBe(tenant.id)
 
     await prisma.apiKey.updateMany({ where: { tenantId: tenant.id }, data: { expiresAt: new Date(Date.now() - 1000) } })
-    expect((await app.inject({ url: "/api/v1/me", headers })).json().error).toBe("Cle API expiree")
+    expect(err(await app.inject({ url: "/api/v1/me", headers }))).toMatchObject({ code: "API_KEY_EXPIRED", message: "Cle API expiree" })
 
     await prisma.apiKey.updateMany({ where: { tenantId: tenant.id }, data: { expiresAt: null, active: false } })
     expect((await app.inject({ url: "/api/v1/me", headers })).statusCode).toBe(401)
@@ -45,7 +45,7 @@ describe("authentification", () => {
     const app = await getApp()
     const { tenant } = await createTenant("A")
     const res = await app.inject({ url: "/api/v1/me", headers: { ...ADMIN, "x-tenant-id": tenant.id } })
-    expect(res.json()).toMatchObject({ isAdmin: true, tenant: { id: tenant.id } })
+    expect(data(res)).toMatchObject({ isAdmin: true, tenant: { id: tenant.id } })
   })
 
   it("cles legacy bcrypt verifiees via le prefixe", async () => {
@@ -68,23 +68,18 @@ describe("isolation entre tenants", () => {
     const sessionA = await fakeConnectedSession(a.tenant.id)
 
     const listB = await app.inject({ url: "/api/v1/sessions", headers: b.headers })
-    expect(listB.json().sessions).toHaveLength(0)
+    expect(data(listB)).toHaveLength(0)
 
     for (const req of [
       { method: "GET" as const, url: `/api/v1/sessions/${sessionA}` },
-      { method: "GET" as const, url: `/api/v1/sessions/qr?sessionId=${sessionA}` },
+      { method: "GET" as const, url: `/api/v1/sessions/${sessionA}/qr` },
+      { method: "GET" as const, url: `/api/v1/sessions/${sessionA}/events` },
+      { method: "POST" as const, url: `/api/v1/sessions/${sessionA}/disconnect` },
       { method: "POST" as const, url: `/api/v1/sessions/${sessionA}/stop` },
       { method: "DELETE" as const, url: `/api/v1/sessions/${sessionA}` },
     ]) {
       expect((await app.inject({ ...req, headers: b.headers })).statusCode, req.url).toBe(404)
     }
-    const stopLegacy = await app.inject({
-      method: "POST",
-      url: "/api/v1/sessions/stop",
-      headers: b.headers,
-      payload: { sessionId: sessionA },
-    })
-    expect(stopLegacy.statusCode).toBe(404)
     expect((await prisma.waSession.findUnique({ where: { id: sessionA } }))?.status).toBe("connected")
   })
 
@@ -108,7 +103,8 @@ describe("isolation entre tenants", () => {
       headers: b.headers,
       payload: { to: "22890123456", text: "x" },
     })
-    expect(noSession.statusCode).toBe(503)
+    expect(noSession.statusCode).toBe(409)
+    expect(err(noSession).code).toBe("SESSION_NOT_CONNECTED")
   })
 
   it("preferences / ressources d'un autre tenant introuvables", async () => {
@@ -128,8 +124,10 @@ describe("validation", () => {
     const { headers } = await createTenant("A")
     const res = await app.inject({ method: "POST", url: "/api/v1/webhooks", headers, payload: { url: "pas-une-url", events: ["foo"] } })
     expect(res.statusCode).toBe(400)
-    expect(res.json()).toMatchObject({ code: "validation_error" })
-    expect(res.json().details.length).toBeGreaterThan(0)
+    expect(res.json()).toMatchObject({ success: false, error: { code: "VALIDATION_ERROR" } })
+    expect(err(res).details.length).toBeGreaterThan(0)
+    expect(err(res).requestId).toMatch(/^req_/)
+    expect(res.headers["x-request-id"]).toBe(err(res).requestId)
   })
 
   it("pagination plafonnee", async () => {

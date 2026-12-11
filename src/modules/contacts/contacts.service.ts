@@ -38,7 +38,7 @@ export const contactsService = {
       prisma.contact.findMany({ where, orderBy: { name: "asc" }, skip: (q.page - 1) * q.limit, take: q.limit }),
       prisma.contact.count({ where }),
     ])
-    return { contacts, total, page: q.page, totalPages: Math.max(1, Math.ceil(total / q.limit)) }
+    return { items: contacts, total }
   },
 
   async tags(tenantId: string) {

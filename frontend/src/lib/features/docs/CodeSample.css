@@ -1,0 +1,14 @@
+.sample {
+  @apply relative;
+}
+.dark-code {
+  @apply rounded-lg p-4 text-xs leading-relaxed overflow-x-auto font-mono;
+  background: #1d1f1c;
+  color: #e6e4dc;
+}
+.copy {
+  @apply absolute top-2 right-2 opacity-0 transition-opacity bg-surface rounded-md;
+}
+.sample:hover .copy {
+  @apply opacity-100;
+}

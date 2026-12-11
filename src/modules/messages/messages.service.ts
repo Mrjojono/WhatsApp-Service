@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto"
 import type { Job } from "bullmq"
 import { env } from "../../config/env.js"
-import { AppError, badRequest, conflict, notFound, unavailable } from "../../infra/errors.js"
-import { bus, type DomainEventName } from "../../infra/events.js"
+import { AppError, badRequest, conflict, notFound, sessionNotConnected } from "../../infra/errors.js"
+import { bus, type EventType } from "../../infra/events.js"
 import { logger } from "../../infra/logger.js"
 import { assertPublicUrl } from "../../infra/net.js"
 import { chatIdToJid, normalizeChatId, tryNormalizeChatId } from "../../infra/phone.js"
@@ -23,7 +23,7 @@ import { enqueueSend, removeSendJob, type SendJob } from "./send.queue.js"
 const log = logger.child({ module: "messages" })
 
 const PENDING = ["scheduled", "queued"]
-const STATUS_RANK: Record<string, number> = { queued: 0, sending: 1, sent: 2, delivered: 3, read: 4 }
+const STATUS_RANK: Record<string, number> = { queued: 0, processing: 1, sent: 2, delivered: 3, read: 4 }
 
 type MessageRow = Prisma.MessageGetPayload<{ include: { media: true } }>
 
@@ -58,8 +58,8 @@ export function serializeMessage(m: MessageRow | (Omit<MessageRow, "media"> & { 
 }
 export type SerializedMessage = ReturnType<typeof serializeMessage>
 
-function publish(event: DomainEventName, m: MessageRow) {
-  bus.publish(event, m.tenantId, serializeMessage(m) as unknown as Record<string, unknown>)
+function publish(type: EventType, m: MessageRow) {
+  bus.publish(type, m.tenantId, serializeMessage(m) as unknown as Record<string, unknown>)
 }
 
 /** Choisit la session d'envoi. Une session demandee doit appartenir au tenant. */
@@ -67,7 +67,7 @@ async function pickSession(tenantId: string, requested: string | undefined, sche
   if (requested) {
     const s = await prisma.waSession.findFirst({ where: { id: requested, tenantId }, select: { id: true } })
     if (!s) throw notFound(`Session "${requested}"`)
-    if (!scheduled && !sessionManager.isConnected(s.id)) throw unavailable(`Session "${requested}" non connectee`)
+    if (!scheduled && !sessionManager.isConnected(s.id)) throw sessionNotConnected(`Session "${requested}" non connectee`)
     return s.id
   }
   const connected = sessionManager.connectedFor(tenantId)
@@ -76,7 +76,7 @@ async function pickSession(tenantId: string, requested: string | undefined, sche
     const any = await prisma.waSession.findFirst({ where: { tenantId, desiredState: "running" }, select: { id: true } })
     if (any) return any.id
   }
-  throw unavailable("Aucune session WhatsApp connectee. Connectez une session avant d'envoyer.")
+  throw sessionNotConnected("Aucune session WhatsApp connectee. Connectez une session avant d'envoyer.")
 }
 
 /** Verifie en amont les medias references (existence, URL autorisee). */
@@ -211,7 +211,7 @@ export const messagesService = {
       }),
       prisma.message.count({ where }),
     ])
-    return { messages: rows.map(serializeMessage), total, page: q.page, totalPages: Math.max(1, Math.ceil(total / q.limit)) }
+    return { items: rows.map(serializeMessage), total }
   },
 
   async get(tenantId: string, id: string) {
@@ -342,7 +342,7 @@ export const messagesService = {
     // Prise atomique : un message annule entre-temps n'est jamais envoye
     const claimed = await prisma.message.updateMany({
       where: { id: messageId, status: { in: PENDING } },
-      data: { status: "sending", attempts: { increment: 1 } },
+      data: { status: "processing", attempts: { increment: 1 } },
     })
     if (claimed.count === 0) return { skipped: true }
 
@@ -354,7 +354,7 @@ export const messagesService = {
       if (!payload.pinnedSession && (!sessionId || !sessionManager.isConnected(sessionId))) {
         sessionId = sessionManager.connectedFor(msg.tenantId)[0] ?? sessionId
       }
-      if (!sessionId) throw unavailable("Aucune session disponible")
+      if (!sessionId) throw sessionNotConnected("Aucune session disponible")
 
       const jid = chatIdToJid(msg.chatId)
       let externalId: string | null
@@ -380,7 +380,7 @@ export const messagesService = {
         },
         include: { media: true },
       })
-      publish("message.sent", updated)
+      publish("message.status", updated)
       return { sent: true, externalId }
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err)
@@ -452,7 +452,7 @@ export const messagesService = {
       },
       include: { media: true },
     })
-    publish("message.received", created)
+    publish(parsed.type === "reaction" ? "message.reaction" : "message.received", created)
   },
 
   /** Accuse de reception WhatsApp -> statut sent/delivered/read/failed. */
@@ -484,13 +484,13 @@ export const messagesService = {
       },
       include: { media: true },
     })
-    if (next !== "sent") publish(`message.${next}` as DomainEventName, updated)
+    publish(next === "failed" ? "message.failed" : "message.status", updated)
   },
 
   /** Au demarrage : les envois interrompus par un arret brutal ont un resultat inconnu. */
   async recoverInterrupted() {
     const res = await prisma.message.updateMany({
-      where: { status: "sending" },
+      where: { status: "processing" },
       data: { status: "failed", error: "Envoi interrompu (redemarrage du service) : resultat inconnu, relancez si besoin" },
     })
     return res.count

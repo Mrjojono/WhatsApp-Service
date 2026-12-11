@@ -3,7 +3,7 @@ import { notFound } from "../../infra/errors.js"
 import { randomToken, sha256 } from "../../infra/crypto.js"
 import { prisma } from "../../infra/prisma.js"
 
-const PREFIX_DISPLAY_LEN = 12
+const PREFIX_DISPLAY_LEN = 14
 const LEGACY_PREFIX_LEN = 8
 
 export interface ApiKeyMatch {
@@ -44,7 +44,7 @@ export const apiKeysService = {
   async create(tenantId: string, label = "Default", expiresAt?: Date | null) {
     const tenant = await prisma.tenant.findUnique({ where: { id: tenantId } })
     if (!tenant) throw notFound("Tenant")
-    const rawKey = `sk_${randomToken(24)}`
+    const rawKey = `sk_live_${randomToken(24)}`
     const key = await prisma.apiKey.create({
       data: {
         keyHash: sha256(rawKey),

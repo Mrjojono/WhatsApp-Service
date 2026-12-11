@@ -77,11 +77,16 @@ program
     out({ ready, stats }, () => {
       kv({ service: ready.status === "ready" ? c.green("pret") : c.red(String(ready.status)), ...ready.checks })
       console.log()
+      const k = stats.kpis
       kv({
-        messages: stats.totals.messages,
-        contacts: stats.totals.contacts,
-        sessions: Object.entries(stats.sessionsByStatus).map(([k, v]) => `${v} ${k}`).join(", ") || "0",
-        "webhooks en echec (24h)": stats.totals.failedWebhookDeliveries24h,
+        envoyes: k.sent,
+        recus: k.received,
+        "lus / distribues": `${k.read} / ${k.delivered}`,
+        echecs: k.failed ? c.red(String(k.failed)) : 0,
+        "taux de reussite": k.successRate === null ? "—" : `${k.successRate} %`,
+        "traitement moyen": k.avgProcessingMs === null ? "—" : `${k.avgProcessingMs} ms`,
+        sessions: Object.entries(stats.sessionsByStatus).map(([s, n]) => `${n} ${s}`).join(", ") || "0",
+        "webhooks en echec (24h)": k.failedWebhookDeliveries24h,
       })
       console.log(`\n${c.bold(`Messages (${opts.days} j)`)}`)
       const max = Math.max(1, ...stats.daily.map((d: any) => d.outgoing + d.incoming))
@@ -113,8 +118,7 @@ sessions
   .description("Lister les sessions")
   .option("--all", "Toutes les sessions (admin)")
   .action(async (opts: { all?: boolean }) => {
-    const res = await client().get(opts.all ? "/api/admin/sessions" : "/api/v1/sessions")
-    out(res.sessions, renderSessions)
+    out(await client().get(opts.all ? "/api/admin/sessions" : "/api/v1/sessions"), renderSessions)
   })
 
 /** Suit une session jusqu'a la connexion en affichant QR / code d'appairage. */
@@ -124,7 +128,7 @@ async function waitForLink(id: string, timeoutSec: number) {
   let lastCode = ""
   const deadline = Date.now() + timeoutSec * 1000
   while (Date.now() < deadline) {
-    const { session } = await cl.get(`/api/v1/sessions/${id}`)
+    const session = await cl.get(`/api/v1/sessions/${id}`)
     if (session.status === "connected") {
       ok(`Session ${c.bold(session.name)} connectee (${session.phoneNumber})`)
       return
@@ -140,7 +144,7 @@ async function waitForLink(id: string, timeoutSec: number) {
       qrcodeTerminal.generate(session.qrRaw, { small: true })
       console.log(c.dim(`Session ${id} — en attente (Ctrl+C pour quitter, la session continue)`))
     }
-    if (["disconnected", "logged_out"].includes(session.status) && session.desiredState === "stopped") {
+    if (["disconnected", "failed"].includes(session.status) && session.desiredState === "stopped") {
       throw new Error(`Session arretee (${session.lastDisconnectReason ?? session.status})`)
     }
     await sleep(2000)
@@ -156,7 +160,7 @@ sessions
   .option("--no-wait", "Ne pas attendre la connexion")
   .option("--timeout <sec>", "Attente maximale", "180")
   .action(async (opts: { name: string; pair?: string; wait: boolean; timeout: string }) => {
-    const { session } = await client().post("/api/v1/sessions", { name: opts.name, pairingPhone: opts.pair })
+    const session = await client().post("/api/v1/sessions", { name: opts.name, pairingPhone: opts.pair })
     if (globals().json || !opts.wait) return out(session, (s) => kv({ id: s.id, status: s.status }))
     ok(`Session creee : ${c.bold(session.id)}`)
     await waitForLink(session.id, Number(opts.timeout))
@@ -172,25 +176,34 @@ sessions
   .command("show <id>")
   .description("Detail d'une session")
   .action(async (id: string) => {
-    const { session } = await client().get(`/api/v1/sessions/${id}`)
+    const session = await client().get(`/api/v1/sessions/${id}`)
     const { qrCode: _qr, qrRaw: _raw, ...rest } = session
     out(session, () => kv({ ...rest, status: status(session.status) }))
   })
 
+sessions
+  .command("history <id>")
+  .description("Historique des connexions / deconnexions")
+  .option("-l, --limit <n>", "Nombre", "30")
+  .action(async (id: string, o: { limit: string }) => {
+    const rows = await client().get(`/api/v1/sessions/${id}/events`, { limit: o.limit })
+    out(rows, (r: any[]) => table(r.map((e) => ({ date: date(e.createdAt), etat: status(e.status), raison: e.reason ?? "" }))))
+  })
+
 for (const [action, desc] of [
-  ["start", "(Re)demarrer une session"],
-  ["stop", "Arreter une session (garde la liaison)"],
+  ["connect", "(Re)connecter une session"],
+  ["disconnect", "Deconnecter une session (garde la liaison)"],
   ["logout", "Delier l'appareil WhatsApp"],
 ] as const) {
   sessions
     .command(`${action} <id>`)
     .description(desc)
-    .option("-p, --pair <phone>", "(start) code d'appairage")
+    .option("-p, --pair <phone>", "(connect) code d'appairage")
     .action(async (id: string, opts: { pair?: string }) => {
-      const body = action === "start" && opts.pair ? { pairingPhone: opts.pair } : {}
-      const { session } = await client().post(`/api/v1/sessions/${id}/${action}`, body)
+      const body = action === "connect" && opts.pair ? { pairingPhone: opts.pair } : {}
+      const session = await client().post(`/api/v1/sessions/${id}/${action}`, body)
       out(session, (s) => ok(`${s.name} : ${status(s.status)}`))
-      if (action === "start" && !globals().json && session.status !== "connected") await waitForLink(id, 120)
+      if (action === "connect" && !globals().json && session.status !== "connected") await waitForLink(id, 120)
     })
 }
 
@@ -198,7 +211,7 @@ sessions
   .command("rename <id> <name>")
   .description("Renommer une session")
   .action(async (id: string, name: string) => {
-    const { session } = await client().patch(`/api/v1/sessions/${id}`, { name })
+    const session = await client().patch(`/api/v1/sessions/${id}`, { name })
     out(session, (s) => ok(`Renommee : ${s.name}`))
   })
 
@@ -239,7 +252,7 @@ async function buildContent(text: string | undefined, opts: SendOpts) {
     const src = opts[mediaOpt]!
     body.type = mediaOpt === "doc" ? "document" : mediaOpt
     if (existsSync(src)) {
-      const { media } = await client().upload(src)
+      const media = await client().upload(src)
       body.media = { mediaId: media.id, fileName: media.fileName, ptt: opts.voice }
     } else body.media = { url: src, ptt: opts.voice }
   }
@@ -272,8 +285,8 @@ contentOptions(program.command("send <to> [text]").description("Envoyer un messa
   .option("--idem <key>", "Cle d'idempotence")
   .action(async (to: string, text: string | undefined, opts: SendOpts) => {
     const body = { to, ...(await buildContent(text, opts)), idempotencyKey: opts.idem }
-    const res = await client().post("/api/v1/messages", body)
-    out(res, (r) => ok(`${r.duplicate ? "Deja envoye" : "Message en file"} : ${r.message.id} (${status(r.message.status)})`))
+    const { data: message, meta } = await client().raw("POST", "/api/v1/messages", body)
+    out(message, (m) => ok(`${meta?.duplicate ? "Deja envoye" : "Message en file"} : ${m.id} (${status(m.status)})`))
   })
 
 contentOptions(program.command("broadcast [text]").description("Diffusion. Variables : {{name}}, {{phone}}"))
@@ -324,7 +337,7 @@ messages
   .option("-l, --limit <n>", "Nombre", "20")
   .option("--page <n>", "Page", "1")
   .action(async (o: any) => {
-    const res = await client().get("/api/v1/messages", {
+    const res = await client().raw("GET", "/api/v1/messages", undefined, {
       chatId: o.chat,
       status: o.status,
       direction: o.in ? "incoming" : o.out ? "outgoing" : undefined,
@@ -333,9 +346,9 @@ messages
       limit: o.limit,
       page: o.page,
     })
-    out(res, (r) => {
-      renderMessages(r.messages)
-      console.log(c.dim(`\npage ${r.page}/${r.totalPages} — ${r.total} message(s)`))
+    out(res.data, (rows) => {
+      renderMessages(rows)
+      console.log(c.dim(`\npage ${res.meta?.page}/${res.meta?.totalPages} — ${res.meta?.total} message(s)`))
     })
   })
 
@@ -343,16 +356,14 @@ messages
   .command("scheduled")
   .description("Messages programmes")
   .action(async () => {
-    const res = await client().get("/api/v1/messages/scheduled")
-    out(res.messages, renderMessages)
+    out(await client().get("/api/v1/messages", { status: "scheduled" }), renderMessages)
   })
 
 messages
   .command("show <id>")
   .description("Detail d'un message")
   .action(async (id: string) => {
-    const { message } = await client().get(`/api/v1/messages/${id}`)
-    out(message, (m) => kv({ ...m, status: status(m.status) }))
+    out(await client().get(`/api/v1/messages/${id}`), (m) => kv({ ...m, status: status(m.status) }))
   })
 
 for (const [action, desc] of [
@@ -363,8 +374,7 @@ for (const [action, desc] of [
     .command(`${action} <id>`)
     .description(desc)
     .action(async (id: string) => {
-      const { message } = await client().post(`/api/v1/messages/${id}/${action}`)
-      out(message, (m) => ok(`${m.id} : ${status(m.status)}`))
+      out(await client().post(`/api/v1/messages/${id}/${action}`), (m) => ok(`${m.id} : ${status(m.status)}`))
     })
 }
 
@@ -377,8 +387,7 @@ chats
   .option("-q, --query <q>", "Recherche (numero, nom)")
   .option("-l, --limit <n>", "Nombre", "20")
   .action(async (o: { query?: string; limit: string }) => {
-    const { conversations } = await client().get("/api/v1/conversations", { q: o.query, limit: o.limit })
-    out(conversations, (rows: any[]) =>
+    out(await client().get("/api/v1/conversations", { q: o.query, limit: o.limit }), (rows: any[]) =>
       table(
         rows.map((r) => ({
           chat: r.chatId,
@@ -396,8 +405,8 @@ chats
   .description("Afficher une conversation")
   .option("-l, --limit <n>", "Nombre de messages", "30")
   .action(async (chatId: string, o: { limit: string }) => {
-    const res = await client().get(`/api/v1/conversations/${encodeURIComponent(chatId)}/messages`, { limit: o.limit })
-    out(res.messages, (rows: any[]) => {
+    const rows = await client().get(`/api/v1/conversations/${encodeURIComponent(chatId)}/messages`, { limit: o.limit })
+    out(rows, (rows: any[]) => {
       for (const m of rows) {
         const who = m.direction === "incoming" ? c.blue(m.pushName ?? m.chatId) : c.green("moi")
         const body = m.body || (m.media ? c.dim(`[${m.type} ${m.media.mimeType}]`) : c.dim(`[${m.type}]`))
@@ -417,8 +426,7 @@ contacts
   .option("-t, --tag <tag>", "Filtrer par tag")
   .option("-l, --limit <n>", "Nombre", "100")
   .action(async (o: { query?: string; tag?: string; limit: string }) => {
-    const res = await client().get("/api/v1/contacts", { q: o.query, tag: o.tag, limit: o.limit })
-    out(res.contacts, (rows: any[]) => table(rows.map((r) => ({ id: r.id, name: r.name, phone: r.phone, tags: r.tags.join(", ") }))))
+    out(await client().get("/api/v1/contacts", { q: o.query, tag: o.tag, limit: o.limit }), (rows: any[]) => table(rows.map((r) => ({ id: r.id, name: r.name, phone: r.phone, tags: r.tags.join(", ") }))))
   })
 
 contacts
@@ -426,8 +434,7 @@ contacts
   .description("Ajouter / mettre a jour un contact")
   .option("-t, --tags <tags>", "Tags (virgules)", list)
   .action(async (name: string, phone: string, o: { tags?: string[] }) => {
-    const { contact } = await client().post("/api/v1/contacts", { name, phone, tags: o.tags })
-    out(contact, (ct) => ok(`${ct.name} (${ct.phone})`))
+    out(await client().post("/api/v1/contacts", { name, phone, tags: o.tags }), (ct) => ok(`${ct.name} (${ct.phone})`))
   })
 
 contacts
@@ -453,8 +460,7 @@ contacts
   .command("tags")
   .description("Tags utilises")
   .action(async () => {
-    const { tags } = await client().get("/api/v1/contacts/tags")
-    out(tags, (rows: any[]) => table(rows))
+    out(await client().get("/api/v1/contacts/tags"), (rows: any[]) => table(rows))
   })
 
 // ─── Webhooks ─────────────────────────────────────────────────────
@@ -464,8 +470,7 @@ webhooks
   .command("ls")
   .description("Lister les webhooks")
   .action(async () => {
-    const { webhooks: rows } = await client().get("/api/v1/webhooks")
-    out(rows, (r: any[]) =>
+    out(await client().get("/api/v1/webhooks"), (r: any[]) =>
       table(
         r.map((w) => ({
           id: w.id,
@@ -484,8 +489,7 @@ webhooks
   .option("-e, --events <events>", "Evenements (virgules) ou *", list, ["message.received"])
   .option("-d, --desc <text>", "Description")
   .action(async (url: string, o: { events: string[]; desc?: string }) => {
-    const { webhook } = await client().post("/api/v1/webhooks", { url, events: o.events, description: o.desc })
-    out(webhook, (w) => {
+    out(await client().post("/api/v1/webhooks", { url, events: o.events, description: o.desc }), (w) => {
       ok(`Webhook ${w.id} cree`)
       console.log(`Secret de signature : ${c.bold(w.secret)}`)
     })
@@ -516,8 +520,7 @@ webhooks
   .command("rotate <id>")
   .description("Regenerer le secret")
   .action(async (id: string) => {
-    const { webhook } = await client().post(`/api/v1/webhooks/${id}/rotate-secret`)
-    out(webhook, (w) => console.log(`Nouveau secret : ${c.bold(w.secret)}`))
+    out(await client().post(`/api/v1/webhooks/${id}/rotate-secret`), (w) => console.log(`Nouveau secret : ${c.bold(w.secret)}`))
   })
 
 webhooks
@@ -533,13 +536,14 @@ webhooks
   .description("Journal des livraisons")
   .option("--failed", "Uniquement les echecs")
   .action(async (id: string, o: { failed?: boolean }) => {
-    const { deliveries } = await client().get(`/api/v1/webhooks/${id}/deliveries`, { status: o.failed ? "failed" : undefined })
+    const deliveries = await client().get(`/api/v1/webhooks/${id}/deliveries`, { status: o.failed ? "failed" : undefined })
     out(deliveries, (rows: any[]) =>
       table(
         rows.map((d) => ({
           id: d.id,
           date: date(d.createdAt),
-          event: d.event,
+          evenement: d.event,
+          "event id": d.eventId,
           status: status(d.status),
           http: d.responseCode ?? "",
           essais: d.attempts,
@@ -565,8 +569,7 @@ keys
   .description("Lister les cles (--all : toutes, admin)")
   .option("--all", "Toutes les cles (admin)")
   .action(async (o: { all?: boolean }) => {
-    const { apiKeys } = await client().get(o.all ? "/api/admin/api-keys" : "/api/v1/api-keys")
-    out(apiKeys, (rows: any[]) =>
+    out(await client().get(o.all ? "/api/admin/api-keys" : "/api/v1/api-keys"), (rows: any[]) =>
       table(
         rows.map((k) => ({
           id: k.id,
@@ -592,8 +595,8 @@ keys
       ? await client().post("/api/admin/api-keys", { ...body, tenantId: o.for })
       : await client().post("/api/v1/api-keys", body)
     out(res, (r) => {
-      ok(`Cle creee (${r.key.label})`)
-      console.log(c.bold(r.apiKey))
+      ok(`Cle creee (${r.label})`)
+      console.log(c.bold(r.secret))
       console.log(c.yellow(r.warning))
     })
   })
@@ -621,8 +624,7 @@ tenants
   .command("ls")
   .description("Lister les tenants")
   .action(async () => {
-    const res = await client().get("/api/admin/tenants")
-    out(res.tenants, (rows: any[]) =>
+    out(await client().get("/api/admin/tenants"), (rows: any[]) =>
       table(
         rows.map((t) => ({
           id: t.id,
@@ -644,11 +646,11 @@ tenants
   .option("--with-key", "Creer aussi une cle API")
   .action(async (name: string, o: { maxSessions?: string; withKey?: boolean }) => {
     const cl = client()
-    const { tenant } = await cl.post("/api/admin/tenants", { name, maxSessions: o.maxSessions ? Number(o.maxSessions) : undefined })
+    const tenant = await cl.post("/api/admin/tenants", { name, maxSessions: o.maxSessions ? Number(o.maxSessions) : undefined })
     const key = o.withKey ? await cl.post("/api/admin/api-keys", { tenantId: tenant.id, label: "Default" }) : null
-    out({ tenant, apiKey: key?.apiKey }, () => {
+    out({ tenant, apiKey: key?.secret }, () => {
       ok(`Tenant ${c.bold(tenant.name)} cree (${tenant.id})`)
-      if (key) console.log(`Cle API : ${c.bold(key.apiKey)}\n${c.yellow(key.warning)}`)
+      if (key) console.log(`Cle API : ${c.bold(key.secret)}\n${c.yellow(key.warning)}`)
     })
   })
 
@@ -660,7 +662,7 @@ for (const [cmd, st] of [
     .command(`${cmd} <id>`)
     .description(cmd === "suspend" ? "Suspendre (arrete ses sessions)" : "Reactiver")
     .action(async (id: string) => {
-      const { tenant } = await client().patch(`/api/admin/tenants/${id}`, { status: st })
+      const tenant = await client().patch(`/api/admin/tenants/${id}`, { status: st })
       ok(`${tenant.name} : ${status(tenant.status)}`)
     })
 }
@@ -672,6 +674,47 @@ tenants
   .action(async (id: string) => {
     await client().del(`/api/admin/tenants/${id}`)
     ok("Tenant supprime")
+  })
+
+// ─── Journal d'audit ──────────────────────────────────────────────
+program
+  .command("audit")
+  .description("Journal d'audit (actions sensibles)")
+  .option("--all", "Toute la plateforme (admin)")
+  .option("-a, --action <prefixe>", "Filtrer par action (ex: api_key, session.logout)")
+  .option("-l, --limit <n>", "Nombre", "30")
+  .action(async (o: { all?: boolean; action?: string; limit: string }) => {
+    const rows = await client().get(o.all ? "/api/admin/audit-logs" : "/api/v1/audit-logs", { action: o.action, limit: o.limit })
+    out(rows, (r: any[]) =>
+      table(
+        r.map((a) => ({
+          date: date(a.createdAt),
+          action: a.action,
+          cible: a.targetId ? `${a.targetType}:${a.targetId}` : "",
+          ...(o.all ? { tenant: a.tenantName ?? "" } : {}),
+          acteur: a.actorType === "admin" ? c.yellow("admin") : (a.actorId ?? a.actorType),
+          ip: a.ip ?? "",
+        })),
+      ),
+    )
+  })
+
+program
+  .command("usage")
+  .description("Consommation du mois en cours et limites")
+  .action(async () => {
+    const u = await client().get("/api/v1/usage")
+    out(u, () => {
+      kv({
+        periode: `${u.period.from.slice(0, 10)} → ${u.period.to.slice(0, 10)}`,
+        "messages envoyes": u.totals.messagesSent,
+        "messages recus": u.totals.messagesReceived,
+        "messages en echec": u.totals.messagesFailed,
+        medias: `${u.totals.mediaFiles} (${(u.totals.mediaBytes / 1048576).toFixed(1)} Mo)`,
+        sessions: `${u.limits.sessions.used} / ${u.limits.sessions.max}`,
+        "requetes / min": u.limits.requestsPerMinute,
+      })
+    })
   })
 
 // ─── Temps reel ───────────────────────────────────────────────────
@@ -686,12 +729,13 @@ program
       if (event === "ready") return
       if (globals().json) return console.log(JSON.stringify(evt))
       const d = evt.data ?? {}
-      const time = c.dim(new Date(evt.timestamp).toLocaleTimeString("fr-FR"))
-      if (event === "message.received") {
+      const time = c.dim(new Date(evt.createdAt).toLocaleTimeString("fr-FR"))
+      if (event === "message.received" || event === "message.reaction") {
         console.log(`${time} ${c.blue("←")} ${c.bold(d.pushName ?? d.chatId)} ${c.dim(d.chatId)}: ${d.body || `[${d.type}]`}`)
       } else if (event.startsWith("message.")) {
         console.log(`${time} ${c.green("→")} ${d.chatId} ${status(d.status)} ${c.dim(truncate(d.body, 40))}${d.error ? c.red(` ${d.error}`) : ""}`)
-      } else if (event === "session.status") {
+      } else if (event.startsWith("session.")) {
+        if (event !== "session.status") return // session.status couvre deja tous les changements
         console.log(`${time} ${c.magenta("◆")} session ${d.sessionId} ${status(d.status)}${d.reason ? c.dim(` (${d.reason})`) : ""}`)
       } else console.log(`${time} ${event} ${JSON.stringify(d)}`)
     })
