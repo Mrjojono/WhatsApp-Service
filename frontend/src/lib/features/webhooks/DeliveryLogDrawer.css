@@ -1,0 +1,30 @@
+.toolbar {
+  @apply flex items-center gap-2 mb-4;
+}
+.empty {
+  @apply text-sm text-warm-muted text-center py-10;
+}
+.list {
+  @apply space-y-2;
+}
+.summary {
+  @apply w-full flex items-center gap-3 px-3 py-2.5 text-left;
+}
+.event {
+  @apply text-xs font-mono flex-1 truncate;
+}
+.small {
+  @apply text-xs;
+}
+.when {
+  @apply w-20 text-right;
+}
+.details {
+  @apply px-3 pb-3 pt-2 space-y-2 text-xs border-t border-warm-border;
+}
+.error {
+  @apply text-danger;
+}
+.payload {
+  @apply max-h-60;
+}

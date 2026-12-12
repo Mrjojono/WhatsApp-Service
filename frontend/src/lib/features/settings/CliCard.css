@@ -1,0 +1,9 @@
+.block {
+  @apply space-y-3;
+}
+.title-icon {
+  @apply flex items-center gap-2;
+}
+.text {
+  @apply text-sm;
+}

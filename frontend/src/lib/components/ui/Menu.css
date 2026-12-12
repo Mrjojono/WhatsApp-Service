@@ -1,0 +1,12 @@
+.menu {
+  @apply relative;
+}
+.list {
+  @apply absolute right-0 mt-1 w-48 shadow-lg py-1 z-10 text-sm;
+}
+.item {
+  @apply w-full text-left px-3 py-2 hover:bg-subtle flex items-center gap-2;
+}
+.danger {
+  @apply text-danger hover:bg-danger-soft;
+}

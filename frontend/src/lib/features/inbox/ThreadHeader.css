@@ -1,0 +1,15 @@
+.header {
+  @apply h-14 px-4 border-b border-warm-border bg-surface flex items-center gap-3 shrink-0;
+}
+.back {
+  @apply md:hidden;
+}
+.who {
+  @apply min-w-0 flex-1;
+}
+.name {
+  @apply text-sm font-medium truncate;
+}
+.sub {
+  @apply text-xs text-warm-muted truncate;
+}

@@ -1,0 +1,15 @@
+.block {
+  @apply space-y-3;
+}
+.title-icon {
+  @apply flex items-center gap-2;
+}
+.name {
+  text-transform: capitalize;
+}
+.ok {
+  @apply text-forest;
+}
+.ko {
+  @apply text-danger;
+}

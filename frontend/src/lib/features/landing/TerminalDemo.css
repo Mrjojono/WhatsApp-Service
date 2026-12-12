@@ -1,0 +1,23 @@
+.window {
+  @apply p-1 shadow-xl;
+}
+.dots {
+  @apply flex gap-1.5 px-3 py-2;
+}
+.dots span {
+  @apply w-2.5 h-2.5 rounded-full bg-warm-border;
+}
+.screen {
+  @apply rounded-lg p-5 text-xs leading-relaxed overflow-x-auto font-mono;
+  background: #1d1f1c;
+  color: #e6e4dc;
+}
+.dim {
+  color: #8a8f86;
+}
+.ok {
+  color: #8cc850;
+}
+.event {
+  color: #78aff0;
+}

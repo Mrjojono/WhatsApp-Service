@@ -1,0 +1,3 @@
+.message {
+  @apply text-sm text-warm-muted leading-relaxed;
+}

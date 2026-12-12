@@ -1,0 +1,12 @@
+.field {
+  @apply relative;
+}
+.dropdown {
+  @apply absolute z-10 mt-1 w-full shadow-lg py-1;
+}
+.option {
+  @apply w-full text-left px-3 py-2 text-sm hover:bg-subtle flex justify-between;
+}
+.phone {
+  @apply text-warm-muted text-xs;
+}

@@ -1,0 +1,15 @@
+.column {
+  @apply w-full md:w-80 lg:w-96 border-r border-warm-border bg-surface flex flex-col;
+}
+.hidden-mobile {
+  @apply hidden md:flex;
+}
+.search-bar {
+  @apply p-3 border-b border-warm-border flex;
+}
+.search-bar :global(.search) {
+  @apply max-w-none;
+}
+.items {
+  @apply flex-1 overflow-y-auto;
+}

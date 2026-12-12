@@ -1,0 +1,15 @@
+.skeletons {
+  @apply grid grid-cols-2 lg:grid-cols-5 gap-4;
+}
+.skeleton-card {
+  @apply flex flex-col gap-3;
+}
+.split {
+  @apply grid lg:grid-cols-3 gap-4;
+}
+.chart {
+  @apply lg:col-span-2;
+}
+.chart-title {
+  @apply mb-4;
+}

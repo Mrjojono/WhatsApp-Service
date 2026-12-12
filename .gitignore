@@ -21,8 +21,10 @@ build/
 # Prisma
 src/generated/prisma/
 
-# Session storage (legacy file-based)
-sessions/
+# Donnees locales (medias, sessions legacy)
+data/
+.test-media/
+/sessions/
 
 # IDE
 .vscode/
@@ -38,3 +40,4 @@ logs/
 
 # Docker
 docker-data/
+.concord/

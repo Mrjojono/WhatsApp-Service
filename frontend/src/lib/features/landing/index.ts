@@ -1,0 +1,5 @@
+export { default as FeatureGrid } from "./FeatureGrid.svelte"
+export { default as Hero } from "./Hero.svelte"
+export { default as Highlights } from "./Highlights.svelte"
+export { default as LandingFooter } from "./LandingFooter.svelte"
+export { default as LandingHeader } from "./LandingHeader.svelte"

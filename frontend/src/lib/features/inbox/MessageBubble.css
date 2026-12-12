@@ -1,0 +1,39 @@
+.row {
+  @apply flex justify-start;
+}
+.row.out {
+  @apply justify-end;
+}
+.bubble {
+  @apply max-w-[75%] rounded-2xl px-3.5 py-2 shadow-sm bg-surface border border-warm-border rounded-bl-md;
+}
+.mine {
+  @apply bg-moss-light border-transparent rounded-bl-2xl rounded-br-md;
+}
+.author {
+  @apply text-[11px] font-medium text-forest mb-0.5;
+}
+.media {
+  @apply mb-1.5;
+}
+.location {
+  @apply flex items-center gap-1.5 text-sm text-info hover:underline;
+}
+.text {
+  @apply text-sm whitespace-pre-wrap break-words;
+}
+.reply {
+  @apply flex items-center gap-1.5;
+}
+.placeholder {
+  @apply italic text-warm-muted;
+}
+.buttons {
+  @apply mt-2 flex flex-wrap gap-1;
+}
+.button {
+  @apply text-xs px-2 py-1 rounded-md border border-sage/50 text-forest;
+}
+.meta {
+  @apply flex items-center justify-end gap-1 mt-0.5 text-[10px] text-warm-muted;
+}

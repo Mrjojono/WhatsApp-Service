@@ -1,0 +1,33 @@
+.detail {
+  @apply space-y-5 text-sm;
+}
+.status {
+  @apply flex items-center gap-2 text-xs;
+}
+.body {
+  @apply whitespace-pre-wrap bg-subtle rounded-lg p-3;
+}
+.facts {
+  @apply text-xs gap-x-4;
+}
+.breakable {
+  @apply break-all;
+}
+.tech {
+  @apply text-xs;
+}
+.tech summary {
+  @apply cursor-pointer text-warm-muted mb-2;
+}
+.broadcast {
+  @apply p-4 space-y-3;
+}
+.broadcast-title {
+  @apply text-xs font-medium flex items-center gap-1.5;
+}
+.counts {
+  @apply flex flex-wrap gap-2;
+}
+.count {
+  @apply flex items-center gap-1 text-xs;
+}

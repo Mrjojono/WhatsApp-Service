@@ -1,0 +1,61 @@
+.scrim {
+  @apply fixed inset-0 bg-black/30 z-30 lg:hidden;
+}
+.sidebar {
+  @apply fixed lg:static inset-y-0 left-0 z-40 w-60 bg-surface border-r border-warm-border flex flex-col shrink-0
+    transition-all duration-200 -translate-x-full lg:translate-x-0;
+}
+.open {
+  @apply translate-x-0;
+}
+.collapsed {
+  @apply lg:w-16;
+}
+
+.brand {
+  @apply h-14 px-4 border-b border-warm-border flex items-center gap-2.5;
+}
+.logo {
+  @apply text-forest flex;
+}
+.name {
+  @apply flex-1 min-w-0 font-semibold text-sm truncate;
+}
+.collapse {
+  @apply hidden lg:inline-flex;
+}
+.collapsed .logo {
+  @apply lg:mx-auto;
+}
+.collapsed .name,
+.collapsed .collapse,
+.collapsed .text,
+.collapsed .shortcut {
+  @apply lg:hidden;
+}
+
+.nav {
+  @apply flex-1 p-2.5 space-y-0.5 overflow-y-auto;
+}
+.link {
+  @apply w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-warm-muted hover:bg-subtle hover:text-warm-text transition-colors;
+}
+.active {
+  @apply bg-moss-light text-forest font-medium hover:bg-moss-light hover:text-forest;
+}
+.text {
+  @apply flex-1 truncate text-left;
+}
+.shortcut {
+  @apply text-[10px] text-warm-muted/50 font-mono;
+}
+
+.bottom {
+  @apply p-2.5 border-t border-warm-border space-y-0.5;
+}
+.expand {
+  @apply hidden lg:flex w-full justify-center;
+}
+.logout {
+  @apply hover:text-danger hover:bg-danger-soft;
+}

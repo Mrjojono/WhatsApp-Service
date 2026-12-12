@@ -1,0 +1,12 @@
+.small {
+  @apply text-xs;
+}
+.nowrap {
+  @apply whitespace-nowrap;
+}
+.action {
+  @apply text-sm font-medium;
+}
+.code {
+  @apply text-[11px] font-mono text-warm-muted;
+}

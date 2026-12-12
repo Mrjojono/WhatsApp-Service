@@ -1,0 +1,12 @@
+.editor {
+  @apply space-y-2;
+}
+.row {
+  @apply flex gap-2;
+}
+.type {
+  @apply w-32 shrink-0;
+}
+.id {
+  @apply w-28 shrink-0;
+}

@@ -1,0 +1,9 @@
+.nav {
+  @apply hidden lg:block w-48 shrink-0;
+}
+.list {
+  @apply sticky top-20 space-y-1 text-sm;
+}
+.item {
+  @apply block px-3 py-1.5 rounded-md text-warm-muted hover:text-warm-text hover:bg-subtle;
+}

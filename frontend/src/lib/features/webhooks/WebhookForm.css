@@ -1,0 +1,6 @@
+.events {
+  @apply space-y-1.5;
+}
+.event-id {
+  @apply text-[11px] text-warm-muted;
+}

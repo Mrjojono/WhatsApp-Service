@@ -1,0 +1,21 @@
+.limit {
+  @apply space-y-1.5;
+}
+.line {
+  @apply flex justify-between text-sm;
+}
+.value {
+  @apply tabular-nums text-warm-muted;
+}
+.track {
+  @apply h-2 rounded-full bg-subtle overflow-hidden;
+}
+.fill {
+  @apply h-full rounded-full bg-forest transition-all;
+}
+.warn {
+  @apply bg-warn;
+}
+.full {
+  @apply bg-danger;
+}

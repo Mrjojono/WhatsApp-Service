@@ -1,0 +1,36 @@
+.screen {
+  @apply min-h-screen flex items-center justify-center p-6;
+}
+.box {
+  @apply w-full max-w-sm;
+}
+.hero {
+  @apply text-center mb-8;
+}
+.logo {
+  @apply w-14 h-14 rounded-2xl bg-moss-light text-forest flex items-center justify-center mx-auto;
+}
+.title {
+  @apply text-xl font-semibold mt-4;
+}
+.form-card {
+  @apply p-6 shadow-sm;
+}
+.submit {
+  @apply mt-4;
+}
+.help {
+  @apply text-xs text-warm-muted mt-4 leading-relaxed;
+}
+.links {
+  @apply flex justify-center gap-4 mt-5 text-xs text-warm-muted;
+}
+.links a {
+  @apply hover:text-forest;
+}
+.field-gap {
+  @apply mb-4;
+}
+.server-line {
+  @apply text-xs text-warm-muted mb-4 flex flex-wrap items-center gap-1.5;
+}

@@ -1,0 +1,12 @@
+.tools {
+  @apply w-32;
+}
+.label-cell {
+  @apply font-medium;
+}
+.current {
+  @apply ml-2 text-[10px] text-forest;
+}
+.small {
+  @apply text-xs;
+}

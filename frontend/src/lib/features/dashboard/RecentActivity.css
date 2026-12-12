@@ -1,0 +1,27 @@
+.head {
+  @apply flex items-center justify-between px-5 py-4 border-b border-warm-border;
+}
+.small {
+  @apply text-xs;
+}
+.empty {
+  @apply text-sm text-warm-muted py-10 text-center;
+}
+.row {
+  @apply flex items-center gap-3 px-5 py-3 border-b border-warm-border/60 last:border-0;
+}
+.in {
+  @apply text-info flex;
+}
+.out {
+  @apply text-forest flex;
+}
+.who {
+  @apply text-sm font-medium w-36 truncate shrink-0 hover:text-forest;
+}
+.preview {
+  @apply text-sm text-warm-muted truncate flex-1;
+}
+.when {
+  @apply text-xs text-warm-muted w-24 text-right shrink-0 hidden sm:block;
+}

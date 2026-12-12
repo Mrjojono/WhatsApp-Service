@@ -1,0 +1,30 @@
+.webhook {
+  @apply p-4 flex flex-wrap items-center gap-4;
+}
+.target {
+  @apply min-w-0 flex-1 text-left;
+}
+.url {
+  @apply text-sm font-medium font-mono truncate;
+}
+.inactive {
+  @apply text-warm-muted;
+}
+.events {
+  @apply text-xs text-warm-muted truncate;
+}
+.stats {
+  @apply flex gap-3 text-xs;
+}
+.ok {
+  @apply text-forest;
+}
+.ko {
+  @apply text-danger;
+}
+.wait {
+  @apply text-warn;
+}
+.tools {
+  @apply flex gap-1;
+}

@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json"
   },
   "devDependencies": {
     "@sveltejs/adapter-static": "^3.0.8",
@@ -15,6 +16,8 @@
     "autoprefixer": "^10.4.20",
     "postcss": "^8.5.3",
     "svelte": "^5.27.0",
+    "svelte-check": "^4.7.9",
+    "svelte-preprocess": "^6.0.6",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.8.3",
     "vite": "^6.3.5"

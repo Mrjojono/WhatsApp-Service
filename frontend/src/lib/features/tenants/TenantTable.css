@@ -1,0 +1,12 @@
+.tools {
+  @apply w-36;
+}
+.suspended {
+  @apply opacity-60;
+}
+.name {
+  @apply font-medium;
+}
+.small {
+  @apply text-xs;
+}

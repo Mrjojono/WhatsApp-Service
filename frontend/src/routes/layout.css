@@ -1,0 +1,9 @@
+.app {
+  @apply flex h-screen;
+}
+.content {
+  @apply flex-1 flex flex-col min-w-0;
+}
+.main {
+  @apply flex-1 overflow-auto;
+}

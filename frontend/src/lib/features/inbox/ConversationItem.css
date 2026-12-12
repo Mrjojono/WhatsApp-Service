@@ -1,0 +1,24 @@
+.item {
+  @apply w-full text-left flex items-center gap-3 px-4 py-3 border-b border-warm-border/60 hover:bg-subtle transition-colors;
+}
+.active {
+  @apply bg-moss-light/50;
+}
+.body {
+  @apply min-w-0 flex-1;
+}
+.line {
+  @apply flex items-center justify-between gap-2;
+}
+.name {
+  @apply text-sm font-medium truncate;
+}
+.when {
+  @apply text-[11px] text-warm-muted shrink-0;
+}
+.last {
+  @apply text-xs text-warm-muted truncate flex-1;
+}
+.unread {
+  @apply text-[10px] min-w-5 h-5 px-1.5 rounded-full bg-forest text-on-forest flex items-center justify-center font-semibold;
+}

@@ -1,0 +1,21 @@
+.avatar {
+  @apply w-9 h-9 rounded-full flex items-center justify-center text-xs font-semibold shrink-0;
+}
+.small {
+  @apply w-8 h-8;
+}
+.green {
+  @apply bg-moss-light text-forest;
+}
+.blue {
+  @apply bg-info-soft text-info;
+}
+.yellow {
+  @apply bg-warn-soft text-warn;
+}
+.red {
+  @apply bg-danger-soft text-danger;
+}
+.gray {
+  @apply bg-subtle text-warm-muted;
+}

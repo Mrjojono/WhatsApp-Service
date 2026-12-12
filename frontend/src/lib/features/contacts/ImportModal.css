@@ -1,0 +1,12 @@
+.import {
+  @apply space-y-3;
+}
+.help {
+  @apply text-sm;
+}
+.file {
+  @apply text-sm;
+}
+.csv {
+  @apply font-mono text-xs;
+}

@@ -1,40 +1,47 @@
-// Prisma schema — Base de donnees PostgreSQL
-// Contient les donnees metier (tenants, API keys, logs, webhooks)
-// Les sessions WhatsApp sont stockees dans MongoDB (voir core/session.store.ts)
+// Prisma schema — unique source de verite (PostgreSQL).
+// Les sessions WhatsApp (credentials Baileys) sont aussi stockees ici.
 
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
 }
 
 datasource db {
   provider = "postgresql"
 }
 
-// ─── Tenant ───────────────────────────────────────────────────────────
-// Represente un client / projet qui utilise le service.
-// Chaque tenant a ses propres API keys, webhooks et logs.
+// ─── Tenant ──────────────────────────────────────────────────────────
 model Tenant {
-  id        String   @id @default(cuid())
-  name      String   @unique // Nom du projet (ex: "Luxora")
-  status    String   @default("active") // active | suspended
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id                 String   @id @default(cuid())
+  name               String   @unique
+  status             String   @default("active") // active | suspended
+  maxSessions        Int? // null = valeur globale (MAX_SESSIONS_PER_TENANT)
+  storeIncomingMedia Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 
-  apiKeys     ApiKey[]
-  webhooks    Webhook[]
-  messageLogs MessageLog[]
-  contacts    Contact[]
+  apiKeys       ApiKey[]
+  webhooks      Webhook[]
+  messages      Message[]
+  contacts      Contact[]
+  sessions      WaSession[]
+  media         Media[]
+  auditLogs     AuditLog[]
+  conversations Conversation[]
+  usage         UsageDaily[]
 }
 
 // ─── ApiKey ──────────────────────────────────────────────────────────
-// Cle d'API pour un tenant. Chaque requete doit porter
-// l'en-tete X-API-Key pour etre authentifiee.
+// Nouvelles cles : hash SHA-256 (cle aleatoire 192 bits => pas besoin de bcrypt).
+// Anciennes cles (hashAlgo = "bcrypt") : verifiees via keyPrefix, jamais par scan complet.
 model ApiKey {
   id        String    @id @default(cuid())
-  keyHash   String    @unique // Hash bcrypt de la cle (on ne stocke jamais la cle en clair)
-  keyPrefix String?   // 8 premiers caracteres pour lookup rapide (indexe)
-  label     String // Nom lisible (ex: "Production", "Dev")
+  keyHash   String    @unique
+  hashAlgo  String    @default("sha256") // sha256 | bcrypt (legacy)
+  keyPrefix String? // debut de la cle, pour l'affichage et le lookup legacy
+  label     String
   tenantId  String
   tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   lastUsed  DateTime?
@@ -43,70 +50,222 @@ model ApiKey {
   createdAt DateTime  @default(now())
 
   @@index([keyPrefix, active])
+  @@index([tenantId])
+}
+
+// ─── Session WhatsApp ────────────────────────────────────────────────
+model WaSession {
+  id                   String    @id // ex: ws_xxx
+  tenantId             String
+  tenant               Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name                 String    @default("WhatsApp")
+  // Etat voulu : running = doit etre connectee (restauree au demarrage), stopped = arretee volontairement
+  desiredState         String    @default("running")
+  // Etat reel : starting | qr | connected | reconnecting | disconnected | logged_out
+  status               String    @default("created") // created | connecting | qr_required | connected | reconnecting | disconnected | failed
+  phoneNumber          String?
+  pushName             String?
+  qrCode               String? // data URL (image)
+  qrRaw                String? // chaine brute (pour affichage terminal)
+  pairingCode          String?
+  lastDisconnectReason String?
+  connectedAt          DateTime?
+  creds                Json? // chiffre (AES-256-GCM), jamais expose par l'API
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  keys     WaAuthKey[]
+  messages Message[]
+  events   SessionEvent[]
+
+  @@index([tenantId])
+  @@index([desiredState])
+}
+
+model WaAuthKey {
+  sessionId String
+  session   WaSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  type      String
+  keyId     String
+  value     Json // chiffre (AES-256-GCM)
+
+  @@id([sessionId, type, keyId])
 }
 
 // ─── Webhook ─────────────────────────────────────────────────────────
-// URL de callback. Quand un message est recu, delivered ou failed,
-// on POSTe un payload JSON sur cette URL.
 model Webhook {
-  id        String   @id @default(cuid())
-  url       String
-  events    String[] // ["message.received", "message.delivered", "message.failed"]
-  secret    String // Pour signer les payloads (HMAC)
-  tenantId  String
-  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  active    Boolean  @default(true)
-  createdAt DateTime @default(now())
+  id          String   @id @default(cuid())
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  url         String
+  description String?
+  events      String[] // voir WEBHOOK_EVENTS ; "*" = tous
+  secret      String
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  deliveries WebhookDelivery[]
 }
 
-// ─── Preference ──────────────────────────────────────────────────────
-// Système générique de préférences pour les tenants, sessions, etc.
-// Permet de configurer le forwarding, les notifications, etc.
-model Preference {
-  id         String   @id @default(cuid())
-  entityType String   // "tenant" | "session" | "global"
-  entityId   String   // tenantId ou sessionId, ou "__global__"
-  key        String   // "forward.enabled", "forward.retry.max", etc.
-  value      Json     // true / false / { maxRetries: 3 }
-  updatedAt  DateTime @updatedAt
+model WebhookDelivery {
+  id           String    @id @default(cuid())
+  webhookId    String
+  webhook      Webhook   @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+  eventId      String // identique pour toutes les tentatives et tous les endpoints (deduplication)
+  event        String
+  payload      Json
+  status       String    @default("pending") // pending | success | failed
+  attempts     Int       @default(0)
+  responseCode Int?
+  lastError    String?
+  durationMs   Int?
+  deliveredAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
-  @@unique([entityType, entityId, key])
+  @@index([webhookId, createdAt])
+  @@index([eventId])
 }
 
 // ─── Contact ─────────────────────────────────────────────────────────
-// Carnet d'adresses du tenant.
 model Contact {
   id        String   @id @default(cuid())
   tenantId  String
   tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  name      String   // Nom du contact (ex: "Alice")
-  phone     String   // Numéro international (ex: "22890123456")
+  name      String
+  phone     String
+  tags      String[] @default([])
+  notes     String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@unique([tenantId, phone]) // Pas de doublon par tenant
+  @@unique([tenantId, phone])
 }
 
-// ─── MessageLog ──────────────────────────────────────────────────────
-// Historique des messages envoyes, avec leur statut.
-model MessageLog {
-  id          String    @id @default(cuid())
-  tenantId    String
-  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  direction   String    @default("outgoing") // outgoing | incoming
-  from        String? // Expediteur (pour messages entrants)
-  to          String // Destinataire (pour messages sortants)
-  body        String // Contenu du message
-  status      String    @default("pending") // pending | sent | delivered | read | failed | received | cancelled | scheduled
-  type        String    @default("text") // text | image | document | audio
-  externalId  String? // ID retourne par WhatsApp
-  errorMsg    String? // Message d'erreur si failed
-  scheduledAt DateTime? // Si programmé, date d'envoi prévue
-  broadcastId String? // ID de groupe pour les diffusions
-  sentAt      DateTime?
-  deliveredAt DateTime?
-  createdAt   DateTime  @default(now())
+// ─── Media ───────────────────────────────────────────────────────────
+// Fichiers uploades (pour envoi) ou recus (messages entrants).
+model Media {
+  id        String   @id @default(cuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  origin    String // upload | incoming
+  mimeType  String
+  fileName  String?
+  size      Int
+  path      String // chemin relatif dans MEDIA_DIR
+  createdAt DateTime @default(now())
 
-  @@index([tenantId, direction, status])
+  messages Message[]
+
+  @@index([tenantId])
+}
+
+// ─── Message ─────────────────────────────────────────────────────────
+model Message {
+  id             String     @id @default(cuid())
+  tenantId       String
+  tenant         Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sessionId      String?
+  session        WaSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  direction      String // outgoing | incoming
+  // Correspondant (numero ou JID de groupe), quel que soit le sens
+  chatId         String
+  // Pour les groupes : auteur du message entrant
+  participant    String?
+  pushName       String?
+  type           String     @default("text") // text | image | video | audio | document | location | interactive | sticker | reaction | unknown
+  body           String     @default("")
+  // Contenu structure (boutons, localisation, reponse interactive...)
+  payload        Json?
+  mediaId        String?
+  media          Media?     @relation(fields: [mediaId], references: [id], onDelete: SetNull)
+  // outgoing : scheduled | queued | sent | delivered | read | failed | cancelled
+  // incoming : received
+  status         String
+  externalId     String?
+  error          String?
+  attempts       Int        @default(0)
+  idempotencyKey String?
+  broadcastId    String?
+  scheduledAt    DateTime?
+  sentAt         DateTime?
+  // Duree entre la prise en charge (ou l'heure programmee) et l'envoi effectif, en ms
+  processingMs   Int?
+  deliveredAt    DateTime?
+  readAt         DateTime?
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, createdAt])
+  @@index([tenantId, chatId, createdAt])
+  @@index([tenantId, status])
   @@index([tenantId, broadcastId])
+  @@index([externalId])
+}
+
+/// Historique des changements d'etat d'une session (connexions, deconnexions, QR...)
+model SessionEvent {
+  id        String    @id @default(cuid())
+  sessionId String
+  session   WaSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  tenantId  String
+  status    String
+  reason    String?
+  createdAt DateTime  @default(now())
+
+  @@index([sessionId, createdAt])
+}
+
+/// Journal des actions sensibles (qui, quoi, quand, d'ou)
+model AuditLog {
+  id         String   @id @default(cuid())
+  tenantId   String?
+  tenant     Tenant?  @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  actorType  String // admin | api_key | system
+  actorId    String? // id de la cle API
+  action     String // ex: api_key.create, session.logout, tenant.suspend
+  targetType String?
+  targetId   String?
+  metadata   Json?
+  ip         String?
+  requestId  String?
+  createdAt  DateTime @default(now())
+
+  @@index([tenantId, createdAt])
+  @@index([action])
+}
+
+/// Vue "boite de reception" : une ligne par correspondant, tenue a jour a chaque message
+/// (dernier message, nom affiche, messages entrants sans reponse).
+model Conversation {
+  id            String   @id @default(cuid())
+  tenantId      String
+  tenant        Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  chatId        String
+  pushName      String?
+  lastMessageId String
+  lastMessageAt DateTime
+  lastDirection String
+  lastType      String
+  lastBody      String
+  lastStatus    String
+  unanswered    Int      @default(0)
+  updatedAt     DateTime @updatedAt
+
+  @@unique([tenantId, chatId])
+  @@index([tenantId, lastMessageAt])
+}
+
+/// Compteurs de consommation par tenant et par jour (UTC)
+model UsageDaily {
+  tenantId         String
+  tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  day              DateTime @db.Date
+  messagesSent     Int      @default(0)
+  messagesReceived Int      @default(0)
+  messagesFailed   Int      @default(0)
+
+  @@id([tenantId, day])
 }

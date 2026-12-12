@@ -1,0 +1,9 @@
+.banner {
+  @apply p-5 flex flex-wrap items-center gap-4 border-sage/50 bg-moss-light/40;
+}
+.glyph {
+  @apply text-forest flex;
+}
+.text {
+  @apply flex-1 min-w-60 text-sm;
+}

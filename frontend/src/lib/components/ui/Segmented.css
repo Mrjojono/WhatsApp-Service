@@ -1,0 +1,15 @@
+.segmented {
+  @apply inline-flex gap-1 p-1 bg-subtle rounded-lg overflow-x-auto;
+}
+.stretch {
+  @apply flex w-full;
+}
+.tab {
+  @apply flex items-center justify-center gap-1.5 px-3 py-1.5 text-sm rounded-lg text-warm-muted hover:text-warm-text transition-colors whitespace-nowrap;
+}
+.stretch .tab {
+  @apply flex-1;
+}
+.active {
+  @apply bg-surface text-warm-text font-medium shadow-sm;
+}

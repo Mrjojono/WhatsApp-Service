@@ -1,0 +1,18 @@
+.header {
+  @apply h-14 border-b border-warm-border bg-surface/80 backdrop-blur sticky top-0 z-20;
+}
+.inner {
+  @apply max-w-6xl mx-auto h-full px-4 flex items-center gap-4;
+}
+.brand {
+  @apply flex items-center gap-2 font-semibold text-sm;
+}
+.logo {
+  @apply text-forest flex;
+}
+.crumb {
+  @apply text-sm;
+}
+.spacer {
+  @apply flex-1;
+}

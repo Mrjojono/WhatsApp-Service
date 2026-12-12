@@ -1,0 +1,6 @@
+.composer {
+  @apply space-y-5;
+}
+.counter {
+  @apply text-[11px] text-warm-muted text-right mt-1;
+}

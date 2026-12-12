@@ -1,0 +1,15 @@
+.docs {
+  @apply min-h-screen;
+}
+.layout {
+  @apply max-w-6xl mx-auto px-4 py-8 flex gap-10;
+}
+.article {
+  @apply flex-1 min-w-0 space-y-12 pb-24 text-sm leading-relaxed;
+}
+.steps {
+  @apply list-decimal list-inside space-y-1;
+}
+.errors {
+  @apply text-sm;
+}

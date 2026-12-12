@@ -1,27 +1,13 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
-
-html {
-  scroll-behavior: smooth;
-}
-
-body {
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
-
-/* Scrollbar style */
-::-webkit-scrollbar {
-  width: 6px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: #d4d0c4;
-  border-radius: 3px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #b8b2a2;
-}
+/*
+ * Point d'entree des styles globaux.
+ *   styles/tokens.css      couleurs du theme (clair / sombre)
+ *   styles/base.css        elements HTML
+ *   styles/components.css  classes partagees (boutons, champs, tableaux...)
+ * Les styles specifiques a un composant sont dans le .css a cote de son .svelte.
+ */
+@import "./styles/tokens.css";
+@import "tailwindcss/base";
+@import "./styles/base.css";
+@import "tailwindcss/components";
+@import "./styles/components.css";
+@import "tailwindcss/utilities";

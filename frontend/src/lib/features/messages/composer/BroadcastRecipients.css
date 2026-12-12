@@ -1,0 +1,9 @@
+.numbers {
+  @apply font-mono text-xs;
+}
+.tags-label {
+  @apply flex items-center gap-1;
+}
+.summary {
+  @apply text-xs text-warm-muted;
+}

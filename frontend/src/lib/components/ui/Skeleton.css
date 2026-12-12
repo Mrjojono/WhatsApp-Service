@@ -1,0 +1,3 @@
+.skeleton {
+  @apply animate-pulse bg-warm-border/60 rounded-md;
+}

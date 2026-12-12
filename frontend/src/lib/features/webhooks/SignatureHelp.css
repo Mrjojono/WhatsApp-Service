@@ -1,0 +1,6 @@
+.help {
+  @apply p-5 text-sm space-y-2;
+}
+.text {
+  @apply text-xs leading-relaxed;
+}

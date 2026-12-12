@@ -1,0 +1,12 @@
+.footer {
+  @apply border-t border-warm-border;
+}
+.inner {
+  @apply max-w-6xl mx-auto px-4 py-6 flex flex-wrap items-center justify-between gap-3 text-xs text-warm-muted;
+}
+.links {
+  @apply flex gap-4;
+}
+.links a {
+  @apply hover:text-forest;
+}

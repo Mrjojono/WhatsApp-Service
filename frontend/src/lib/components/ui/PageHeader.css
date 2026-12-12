@@ -1,0 +1,12 @@
+.page-header {
+  @apply flex flex-wrap items-center justify-between gap-3;
+}
+.title {
+  @apply text-lg font-semibold text-warm-text;
+}
+.subtitle {
+  @apply text-sm text-warm-muted mt-0.5;
+}
+.actions-zone {
+  @apply flex flex-wrap items-center gap-2;
+}

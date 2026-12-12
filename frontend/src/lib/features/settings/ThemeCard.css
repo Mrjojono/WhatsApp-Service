@@ -1,0 +1,6 @@
+.block {
+  @apply space-y-3;
+}
+.row {
+  @apply flex gap-2;
+}
