@@ -11,7 +11,9 @@ const config = {
     //  - servi par le backend (meme origine que l'API) : BASE_PATH vide ;
     //  - GitHub Pages : BASE_PATH="/WhatsApp-Service" et VITE_API_URL = URL du backend.
     adapter: adapter({ fallback: "404.html", pages: "build", assets: "build" }),
-    paths: { base: process.env.BASE_PATH ?? "" },
+    // relative: false -> chemins absolus (/WhatsApp-Service/_app/...) : indispensable pour la page 404.html
+    // de GitHub Pages, servie a n'importe quelle profondeur d'URL (/WhatsApp-Service/inbox/xyz...).
+    paths: { base: process.env.BASE_PATH ?? "", relative: false },
     alias: {
       $components: "src/lib/components",
       $styles: "src/styles",

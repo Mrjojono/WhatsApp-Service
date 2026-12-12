@@ -28,3 +28,9 @@
 .links a {
   @apply hover:text-forest;
 }
+.field-gap {
+  @apply mb-4;
+}
+.server-line {
+  @apply text-xs text-warm-muted mb-4 flex flex-wrap items-center gap-1.5;
+}

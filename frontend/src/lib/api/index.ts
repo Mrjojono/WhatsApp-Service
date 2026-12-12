@@ -1,9 +1,9 @@
 /**
  * Endpoints de l'API, regroupes par domaine.
  * Le dashboard est servi par le backend : meme origine, pas de CORS
- * (VITE_API_URL permet de pointer vers un autre serveur si besoin).
+ * (adresse du serveur : voir apiUrl() dans client.ts).
  */
-import { API_URL, ApiError, authHeaders, enc, http, requestWithMeta, upload, type Query } from "./client"
+import { apiUrl, ApiError, authHeaders, enc, http, requestWithMeta, upload, type Query } from "./client"
 import { subscribe } from "./stream"
 import type {
   ApiKey,
@@ -27,7 +27,7 @@ import type {
   WebhookTestResult,
 } from "./types"
 
-export { API_DOCS_URL, API_URL, apiOrigin, ApiError, credentials } from "./client"
+export { apiDocsUrl, apiOrigin, apiUrl, ApiError, BUILD_API_URL, credentials } from "./client"
 
 const { get, post, patch, del } = http
 const paged = <T>(path: string, query: Query) => requestWithMeta<T[], PageMeta>("GET", path, { query })
@@ -48,8 +48,8 @@ export type BroadcastInput = Omit<SendInput, "to"> & { to?: string[]; tags?: str
 export type SessionAction = "connect" | "disconnect" | "logout"
 
 export const api = {
-  health: () => fetch(`${API_URL}/health`).then((r) => r.json() as Promise<{ status: string; uptime: number }>),
-  ready: () => fetch(`${API_URL}/ready`).then((r) => r.json() as Promise<{ status: string; checks: Record<string, string> }>),
+  health: () => fetch(`${apiUrl()}/health`).then((r) => r.json() as Promise<{ status: string; uptime: number }>),
+  ready: () => fetch(`${apiUrl()}/ready`).then((r) => r.json() as Promise<{ status: string; checks: Record<string, string> }>),
   me: () => get<Me>("/api/v1/me"),
   stats: (days = 14, admin = false) => get<Stats>(admin ? "/api/admin/stats" : "/api/v1/stats", { days }),
   usage: (from?: string, to?: string) => get<Usage>("/api/v1/usage", { from, to }),
@@ -98,7 +98,7 @@ export const api = {
     upload: (file: File) => upload<Media>("/api/v1/media", file),
     /** URL authentifiee -> blob local (pour afficher un media dans le navigateur) */
     async blobUrl(id: string): Promise<string> {
-      const res = await fetch(`${API_URL}/api/v1/media/${enc(id)}`, { headers: authHeaders() })
+      const res = await fetch(`${apiUrl()}/api/v1/media/${enc(id)}`, { headers: authHeaders() })
       if (!res.ok) throw new ApiError("Média indisponible", res.status)
       return URL.createObjectURL(await res.blob())
     },

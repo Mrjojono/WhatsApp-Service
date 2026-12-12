@@ -6,17 +6,26 @@
  *   erreur  { success: false, error: { code, message, requestId, details? } }
  * `request` renvoie `data` ; `requestWithMeta` renvoie aussi `meta` (pagination...).
  */
-/**
- * URL du backend. Vide = meme origine (dashboard servi par le backend).
- * Renseignee au build (VITE_API_URL) quand le dashboard est heberge ailleurs, ex. GitHub Pages.
- */
-export const API_URL = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "")
-/** Origine du backend, pour l'affichage (exemples curl, CLI...). */
-export const apiOrigin = () => API_URL || (typeof location !== "undefined" ? location.origin : "https://votre-serveur")
-/** Reference OpenAPI interactive, servie par le backend. */
-export const API_DOCS_URL = `${API_URL}/api-docs`
 const KEY_STORAGE = "ws_api_key"
 const TENANT_STORAGE = "ws_acting_tenant"
+const SERVER_STORAGE = "ws_api_url"
+
+/** URL du backend fixee au build (GitHub Pages) ; vide = meme origine que le dashboard. */
+export const BUILD_API_URL = normalizeUrl(import.meta.env.VITE_API_URL ?? "")
+
+export function normalizeUrl(url: string) {
+  return url.trim().replace(/\/+$/, "")
+}
+
+/**
+ * URL du backend utilisee pour les appels :
+ * celle saisie a la connexion (memorisee), sinon celle du build, sinon la meme origine.
+ */
+export const apiUrl = () => stored(SERVER_STORAGE) || BUILD_API_URL
+/** Origine du backend, pour l'affichage (exemples curl, CLI...). */
+export const apiOrigin = () => apiUrl() || (typeof location !== "undefined" ? location.origin : "https://votre-serveur")
+/** Reference OpenAPI interactive, servie par le backend. */
+export const apiDocsUrl = () => `${apiUrl()}/api-docs`
 
 function stored(key: string) {
   return typeof localStorage === "undefined" ? "" : (localStorage.getItem(key) ?? "")
@@ -32,6 +41,13 @@ export const credentials = {
   },
   set key(v: string) {
     store(KEY_STORAGE, v)
+  },
+  /** Adresse du backend saisie a la connexion (vide = valeur par defaut) */
+  get server() {
+    return stored(SERVER_STORAGE)
+  },
+  set server(v: string) {
+    store(SERVER_STORAGE, normalizeUrl(v) === BUILD_API_URL ? "" : normalizeUrl(v))
   },
   /** Admin : tenant au nom duquel on agit (en-tete X-Tenant-Id) */
   get actingTenant() {
@@ -81,7 +97,11 @@ function qs(query?: Query) {
 /** Construit une ApiError lisible a partir d'une reponse en echec. */
 function toError(res: Response, body: any): ApiError {
   const e: ApiErrorBody | undefined = body?.error && typeof body.error === "object" ? body.error : undefined
-  if (!e) return new ApiError(`Erreur HTTP ${res.status}`, res.status)
+  if (!e) {
+    // Reponse qui n'est pas celle de l'API (page HTML d'un hebergeur statique, proxy...)
+    const hint = body === null ? " : vérifiez l'adresse du serveur" : ""
+    return new ApiError(`Erreur HTTP ${res.status}${hint}`, res.status)
+  }
   const details = e.details?.map((d) => d.message).join(", ")
   return new ApiError(details ? `${e.message} : ${details}` : e.message, res.status, e.code, e.requestId, e.details)
 }
@@ -108,7 +128,7 @@ export async function requestWithMeta<T, M = Record<string, any>>(
   const { body, query } = options
   let res: Response
   try {
-    res = await fetch(`${API_URL}${path}${qs(query)}`, {
+    res = await fetch(`${apiUrl()}${path}${qs(query)}`, {
       method,
       headers: authHeaders({ ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...options.headers }),
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -128,7 +148,7 @@ export async function request<T>(method: string, path: string, body?: unknown, q
 export async function upload<T>(path: string, file: File): Promise<T> {
   const form = new FormData()
   form.append("file", file, file.name)
-  const res = await fetch(`${API_URL}${path}`, { method: "POST", headers: authHeaders(), body: form })
+  const res = await fetch(`${apiUrl()}${path}`, { method: "POST", headers: authHeaders(), body: form })
   const json = await parse(res)
   if (!res.ok) throw toError(res, json)
   return json.data as T

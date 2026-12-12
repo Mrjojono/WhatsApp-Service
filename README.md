@@ -149,7 +149,7 @@ Toutes les variables sont documentées dans [`.env.example`](.env.example). Les 
 
 Le dashboard est servi par le backend (même origine, rien à configurer). Il peut aussi être publié sur GitHub Pages par le workflow `.github/workflows/deploy-frontend.yml`, à chaque push sur `main` qui touche `frontend/` (ou manuellement depuis l'onglet *Actions*) :
 
-1. Dans *Settings > Secrets and variables > Actions > Variables*, créer `API_URL` avec l'URL publique du backend (ex. `https://api.mondomaine.com`).
+1. Dans *Settings > Secrets and variables > Actions > Variables*, créer `API_URL` avec l'URL publique du backend (ex. `https://api.mondomaine.com`). Facultatif : sans cette variable, l'écran de connexion demande l'adresse du serveur (mémorisée dans le navigateur).
 2. Côté backend, autoriser l'origine de la page : `CORS_ORIGIN=https://<utilisateur>.github.io`.
 3. Dans *Settings > Pages*, choisir la branche `gh-pages` comme source.
 

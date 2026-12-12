@@ -2,7 +2,7 @@
  * Flux temps reel (Server-Sent Events) via fetch, pour pouvoir envoyer l'en-tete X-API-Key.
  * Reconnexion automatique avec backoff ; retourne une fonction d'arret.
  */
-import { API_URL, authHeaders } from "./client"
+import { apiUrl, authHeaders } from "./client"
 import type { LiveEvent } from "./types"
 
 /** Decoupe un tampon SSE en blocs complets ; renvoie le reste non termine. */
@@ -51,7 +51,7 @@ export function subscribe(onEvent: (e: LiveEvent) => void, onStatus?: (connected
     while (!stopped) {
       controller = new AbortController()
       try {
-        const res = await fetch(`${API_URL}/api/v1/events`, { headers: authHeaders(), signal: controller.signal })
+        const res = await fetch(`${apiUrl()}/api/v1/events`, { headers: authHeaders(), signal: controller.signal })
         if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
         onStatus?.(true)
         retry = 1000
