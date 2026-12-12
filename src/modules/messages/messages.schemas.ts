@@ -1,6 +1,6 @@
 import { z } from "zod"
-import { badRequest } from "../../infra/errors.js"
-import type { OutgoingPayload, OutgoingType } from "../whatsapp/outgoing.js"
+import { pageFields } from "../../common/pagination.js"
+import { idParams } from "../../common/schemas.js"
 
 export const buttonSchema = z.object({
   type: z.enum(["quick_reply", "cta_url", "cta_call", "cta_copy", "single_select"]).optional(),
@@ -71,8 +71,7 @@ export const broadcastBody = z
 export type BroadcastInput = z.infer<typeof broadcastBody>
 
 export const listMessagesQuery = z.object({
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(200).default(50),
+  ...pageFields(200, 50),
   direction: z.enum(["incoming", "outgoing"]).optional(),
   status: z.string().optional().describe("Un ou plusieurs statuts separes par des virgules"),
   chatId: z.string().optional(),
@@ -85,36 +84,12 @@ export const listMessagesQuery = z.object({
 })
 export type ListMessagesQuery = z.infer<typeof listMessagesQuery>
 
-type ContentInput = Pick<SendMessageInput, "type" | "text" | "footer" | "media" | "mediaUrl" | "location" | "buttons">
+// ─── Schemas des routes ─────────────────────────────────────────────
 
-/** Valide la coherence du contenu et le convertit en payload stocke. */
-export function toOutgoingPayload(input: ContentInput, pinnedSession: boolean): OutgoingPayload {
-  const media = input.media ?? (input.mediaUrl ? { url: input.mediaUrl } : undefined)
-
-  if (input.buttons?.length) {
-    if (!input.text) throw badRequest("'text' est requis avec des boutons")
-    if (media) throw badRequest("Les boutons ne peuvent pas etre combines avec un media")
-    return { type: "interactive", text: input.text, footer: input.footer, buttons: input.buttons, pinnedSession }
-  }
-
-  let type: OutgoingType = input.type ?? (input.location ? "location" : media ? "document" : "text")
-  if (input.type === "text" && media) type = "document"
-
-  switch (type) {
-    case "text":
-      if (!input.text) throw badRequest("'text' est requis")
-      return { type, text: input.text, pinnedSession }
-    case "location":
-      if (!input.location) throw badRequest("'location' est requis pour type=location")
-      return { type, location: input.location, text: input.text, pinnedSession }
-    default:
-      if (!media) throw badRequest(`'media' (mediaId ou url) est requis pour type=${type}`)
-      return { type, text: input.text, media, pinnedSession }
-  }
+export const sendMessageSchema = {
+  body: sendMessageBody,
+  headers: z.object({ "idempotency-key": z.string().min(1).max(128).optional() }).passthrough(),
 }
-
-/** Remplace {{name}}, {{phone}} et autres variables dans un texte. */
-export function renderTemplate(text: string | undefined, vars: Record<string, string | undefined>): string | undefined {
-  if (!text) return text
-  return text.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, key: string) => vars[key] ?? "")
-}
+export const broadcastSchema = { body: broadcastBody }
+export const listMessagesSchema = { querystring: listMessagesQuery }
+export const messageIdSchema = { params: idParams }

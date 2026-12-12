@@ -1,0 +1,6 @@
+.cards {
+  @apply grid sm:grid-cols-2 lg:grid-cols-3 gap-4;
+}
+.skeleton-card {
+  @apply flex flex-col gap-3;
+}

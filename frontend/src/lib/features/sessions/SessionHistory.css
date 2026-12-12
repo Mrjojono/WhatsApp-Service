@@ -1,0 +1,19 @@
+.empty {
+  @apply text-sm text-warm-muted text-center py-10;
+}
+.timeline {
+  @apply border-l-2 border-warm-border ml-1 space-y-3;
+}
+.event {
+  @apply flex items-center gap-3 pl-4 text-xs relative;
+}
+.event::before {
+  content: "";
+  @apply absolute -left-[5px] w-2 h-2 rounded-full bg-warm-border;
+}
+.reason {
+  @apply flex-1 text-warm-muted truncate;
+}
+.when {
+  @apply text-warm-muted whitespace-nowrap;
+}

@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest"
-import { decryptJson, encryptJson, hmacSha256, isEncrypted, safeEqual } from "../../src/infra/crypto.js"
-import { envelope, paginated, withMeta } from "../../src/infra/http.js"
+import { decryptJson, encryptJson, hmacSha256, isEncrypted, safeEqual } from "../../src/common/crypto.js"
+import { envelope, withMeta } from "../../src/common/http.js"
+import { paginated } from "../../src/common/pagination.js"
 import { assertPublicUrl, isPrivateIp } from "../../src/infra/net.js"
-import { chatIdToJid, jidToChatId, normalizeChatId } from "../../src/infra/phone.js"
-import { parseContactsCsv } from "../../src/modules/contacts/contacts.service.js"
-import { extensionFor, mediaService } from "../../src/modules/media/media.service.js"
-import { buildPayload, sign } from "../../src/modules/webhooks/webhooks.service.js"
+import { chatIdToJid, jidToChatId, normalizeChatId } from "../../src/common/phone.js"
+import { parseContactsCsv } from "../../src/modules/contacts/contacts.csv.js"
+import { signedMediaUrl, verifyMediaSignature } from "../../src/modules/media/media.signing.js"
+import { extensionFor } from "../../src/modules/media/media.storage.js"
+import { buildPayload, sign } from "../../src/modules/webhooks/webhook-payload.js"
 
 describe("numeros", () => {
   it("normalise les formats courants", () => {
@@ -76,18 +78,18 @@ describe("crypto & signatures", () => {
   it("enveloppe de reponse", () => {
     expect(envelope({ id: 1 })).toEqual({ success: true, data: { id: 1 } })
     expect(envelope(withMeta([1], { hasMore: false }))).toEqual({ success: true, data: [1], meta: { hasMore: false } })
-    expect((envelope(paginated([1, 2], { page: 1, limit: 2, total: 3 })) as { meta: unknown }).meta).toEqual({ page: 1, limit: 2, total: 3, totalPages: 2 })
+    expect((envelope(paginated({ items: [1, 2], total: 3 }, { page: 1, limit: 2 })) as { meta: unknown }).meta).toEqual({ page: 1, limit: 2, total: 3, totalPages: 2 })
     const error = { success: false, error: { code: "X" } }
     expect(envelope(error)).toBe(error)
   })
   it("liens medias signes : valides, alteres, expires", () => {
-    const url = new URL(mediaService.signedUrl("med_1", 60))
+    const url = new URL(signedMediaUrl("med_1", 60))
     const exp = Number(url.searchParams.get("exp"))
     const sig = url.searchParams.get("sig")!
-    expect(mediaService.verifySignature("med_1", exp, sig)).toBe(true)
-    expect(mediaService.verifySignature("med_2", exp, sig)).toBe(false)
-    expect(mediaService.verifySignature("med_1", exp + 1, sig)).toBe(false)
-    expect(mediaService.verifySignature("med_1", Math.floor(Date.now() / 1000) - 10, sig)).toBe(false)
+    expect(verifyMediaSignature("med_1", exp, sig)).toBe(true)
+    expect(verifyMediaSignature("med_2", exp, sig)).toBe(false)
+    expect(verifyMediaSignature("med_1", exp + 1, sig)).toBe(false)
+    expect(verifyMediaSignature("med_1", Math.floor(Date.now() / 1000) - 10, sig)).toBe(false)
   })
 })
 

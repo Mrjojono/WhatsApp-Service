@@ -7,7 +7,7 @@
  *   { id: "evt_...", type, createdAt, tenantId, data }
  */
 import { EventEmitter } from "node:events"
-import { randomToken } from "./crypto.js"
+import { randomToken } from "../common/crypto.js"
 
 export const EVENT_TYPES = [
   "message.received", // nouveau message entrant

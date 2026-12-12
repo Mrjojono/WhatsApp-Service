@@ -1,6 +1,10 @@
-import { notFound } from "../../infra/errors.js"
-import { normalizeChatId, tryNormalizeChatId } from "../../infra/phone.js"
-import { Prisma, prisma } from "../../infra/prisma.js"
+/** Carnet de contacts : un contact par numero et par tenant, tags normalises. */
+import { countBy, unique } from "../../common/collections.js"
+import { badRequest, notFound, orNotFound } from "../../common/errors.js"
+import type { PageParams } from "../../common/pagination.js"
+import { normalizeChatId, tryNormalizeChatId } from "../../common/phone.js"
+import { parseContactsCsv } from "./contacts.csv.js"
+import { contactsRepository, type ContactFilter } from "./contacts.repository.js"
 
 export interface ContactInput {
   name: string
@@ -9,90 +13,67 @@ export interface ContactInput {
   notes?: string | null
 }
 
-const cleanTags = (tags?: string[]) => [...new Set((tags ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean))]
+const SEARCH_LIMIT = 10
 
-/** Analyse un CSV simple : name,phone[,tags separes par ;] (en-tete optionnel). */
-export function parseContactsCsv(csv: string): { rows: ContactInput[]; errors: string[] } {
-  const rows: ContactInput[] = []
-  const errors: string[] = []
-  const lines = csv.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
-  for (const [i, line] of lines.entries()) {
-    const cols = line.split(/[,;\t]/).map((c) => c.trim().replace(/^"|"$/g, ""))
-    if (i === 0 && /name|nom/i.test(cols[0] ?? "") && /phone|tel|num/i.test(cols[1] ?? "")) continue
-    const [name, phone, ...rest] = cols
-    if (!name || !phone || !tryNormalizeChatId(phone)) {
-      errors.push(`Ligne ${i + 1} ignoree : "${line}"`)
-      continue
-    }
-    rows.push({ name, phone, tags: rest.flatMap((t) => t.split("|")).filter(Boolean) })
-  }
-  return { rows, errors }
-}
+/** Tags en minuscules, sans doublons ni vides. */
+export const cleanTags = (tags?: string[]) => unique((tags ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean))
 
 export const contactsService = {
-  async list(tenantId: string, q: { q?: string; tag?: string; page: number; limit: number }) {
-    const where: Prisma.ContactWhereInput = { tenantId }
-    if (q.q) where.OR = [{ name: { contains: q.q, mode: "insensitive" } }, { phone: { contains: q.q.replace(/\D/g, "") || q.q } }]
-    if (q.tag) where.tags = { has: q.tag.toLowerCase() }
-    const [contacts, total] = await Promise.all([
-      prisma.contact.findMany({ where, orderBy: { name: "asc" }, skip: (q.page - 1) * q.limit, take: q.limit }),
-      prisma.contact.count({ where }),
-    ])
-    return { items: contacts, total }
+  list(tenantId: string, filter: ContactFilter, page: PageParams) {
+    return contactsRepository.findPage(tenantId, filter, page)
   },
 
+  /** Recherche rapide (autocompletion). */
+  async search(tenantId: string, q: string) {
+    if (!q) return []
+    return (await contactsRepository.findPage(tenantId, { q }, { page: 1, limit: SEARCH_LIMIT })).items
+  },
+
+  /** Tags utilises, avec le nombre de contacts, tries par nom. */
   async tags(tenantId: string) {
-    const rows = await prisma.$queryRaw<Array<{ tag: string; count: bigint }>>`
-      SELECT unnest(tags) AS tag, COUNT(*) AS count FROM "Contact"
-      WHERE "tenantId" = ${tenantId} GROUP BY tag ORDER BY tag`
-    return rows.map((r) => ({ tag: r.tag, count: Number(r.count) }))
+    const counts = countBy(await contactsRepository.allTags(tenantId), (tags) => tags)
+    return [...counts.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([tag, count]) => ({ tag, count }))
   },
 
   /** Cree ou met a jour (le numero est la cle unique par tenant). */
-  async upsert(tenantId: string, input: ContactInput) {
-    const phone = normalizeChatId(input.phone)
-    const data = { name: input.name.trim(), tags: cleanTags(input.tags), notes: input.notes ?? undefined }
-    return prisma.contact.upsert({
-      where: { tenantId_phone: { tenantId, phone } },
-      create: { tenantId, phone, ...data },
-      update: data,
+  upsert(tenantId: string, input: ContactInput) {
+    return contactsRepository.upsert(tenantId, normalizeChatId(input.phone), {
+      name: input.name.trim(),
+      tags: cleanTags(input.tags),
+      notes: input.notes,
     })
   },
 
   async update(tenantId: string, id: string, input: Partial<ContactInput>) {
-    const c = await prisma.contact.findFirst({ where: { id, tenantId } })
-    if (!c) throw notFound("Contact")
-    return prisma.contact.update({
-      where: { id },
-      data: {
-        name: input.name?.trim(),
-        phone: input.phone ? normalizeChatId(input.phone) : undefined,
-        tags: input.tags ? cleanTags(input.tags) : undefined,
-        notes: input.notes,
-      },
+    await orNotFound(contactsRepository.findOwned(tenantId, id), "Contact")
+    return contactsRepository.update(id, {
+      name: input.name?.trim(),
+      phone: input.phone ? normalizeChatId(input.phone) : undefined,
+      tags: input.tags ? cleanTags(input.tags) : undefined,
+      notes: input.notes,
     })
   },
 
   async remove(tenantId: string, id: string) {
-    const res = await prisma.contact.deleteMany({ where: { id, tenantId } })
-    if (res.count === 0) throw notFound("Contact")
+    if ((await contactsRepository.deleteOwned(tenantId, id)) === 0) throw notFound("Contact")
   },
 
-  async import(tenantId: string, rows: ContactInput[]) {
-    let created = 0
-    let updated = 0
-    const errors: string[] = []
-    for (const row of rows) {
+  /** Import en masse (liste JSON et/ou CSV). */
+  async import(tenantId: string, input: { contacts?: ContactInput[]; csv?: string }) {
+    const parsed = input.csv ? parseContactsCsv(input.csv) : { rows: [], errors: [] }
+    const errors = [...parsed.errors]
+    const valid: Array<ContactInput & { phone: string }> = []
+    for (const row of [...(input.contacts ?? []), ...parsed.rows]) {
       const phone = tryNormalizeChatId(row.phone)
-      if (!phone || !row.name?.trim()) {
-        errors.push(`Contact invalide : ${row.name ?? "?"} / ${row.phone ?? "?"}`)
-        continue
-      }
-      const existed = await prisma.contact.findUnique({ where: { tenantId_phone: { tenantId, phone } }, select: { id: true } })
-      await this.upsert(tenantId, { ...row, phone })
-      if (existed) updated++
-      else created++
+      if (phone && row.name?.trim()) valid.push({ ...row, phone })
+      else errors.push(`Contact invalide : ${row.name ?? "?"} / ${row.phone ?? "?"}`)
     }
-    return { created, updated, errors }
+    if (valid.length === 0) throw badRequest("Aucun contact valide", { errors })
+
+    const phones = unique(valid.map((r) => r.phone))
+    const existing = await contactsRepository.existingPhones(tenantId, phones)
+    for (const row of valid) await this.upsert(tenantId, row)
+    const updated = phones.filter((p) => existing.has(p)).length
+    return { created: phones.length - updated, updated, errors }
   },
 }

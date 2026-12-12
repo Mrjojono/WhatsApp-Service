@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { renderTemplate, toOutgoingPayload } from "../../src/modules/messages/messages.schemas.js"
+import { renderTemplate, toOutgoingPayload } from "../../src/modules/messages/messages.content.js"
 import { buildContent, buildLegacyButtons, buildTextFallback, toNativeFlowButton } from "../../src/modules/whatsapp/outgoing.js"
 
 describe("toOutgoingPayload", () => {

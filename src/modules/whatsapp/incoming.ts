@@ -11,7 +11,7 @@ import {
   type WAMessage,
   type WAMessageKey,
 } from "baileys"
-import { jidToChatId } from "../../infra/phone.js"
+import { jidToChatId } from "../../common/phone.js"
 
 export type MediaKind = "image" | "video" | "audio" | "document" | "sticker"
 

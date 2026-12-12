@@ -1,70 +1,81 @@
-import { conflict, notFound } from "../../infra/errors.js"
-import { Prisma, prisma } from "../../infra/prisma.js"
-import { SYSTEM_TENANT_NAME } from "../auth/auth.plugin.js"
+/** Gestion des tenants (clients de la plateforme). */
+import { conflict, orNotFound } from "../../common/errors.js"
+import { isUniqueViolation } from "../../infra/prisma.js"
 import { sessionsService } from "../sessions/sessions.service.js"
+import { SYSTEM_TENANT_NAME, type TenantStatus } from "./tenants.constants.js"
+import { isSystemTenant, toTenantDto } from "./tenants.mapper.js"
+import { tenantsRepository, type TenantData } from "./tenants.repository.js"
 
-export interface TenantUpdate {
+export interface TenantInput {
   name?: string
-  status?: "active" | "suspended"
+  status?: TenantStatus
   maxSessions?: number | null
   storeIncomingMedia?: boolean
 }
 
+let systemTenantId: string | null = null
+
+/** Traduit un conflit d'unicite sur le nom en erreur 409 lisible. */
+async function uniqueName<T>(name: string | undefined, write: () => Promise<T>): Promise<T> {
+  try {
+    return await write()
+  } catch (err) {
+    if (isUniqueViolation(err)) throw conflict(`Le nom de tenant "${name}" est deja utilise`)
+    throw err
+  }
+}
+
+const clean = (input: TenantInput): TenantData => ({ ...input, name: input.name?.trim() })
+
 export const tenantsService = {
   async list() {
-    const tenants = await prisma.tenant.findMany({
-      orderBy: { createdAt: "desc" },
-      include: { _count: { select: { apiKeys: true, sessions: true, messages: true, contacts: true, webhooks: true } } },
-    })
-    return tenants.map(({ _count, ...t }) => ({ ...t, isSystem: t.name === SYSTEM_TENANT_NAME, counts: _count }))
+    return (await tenantsRepository.listWithCounts()).map(toTenantDto)
   },
 
   async get(id: string) {
-    const t = await prisma.tenant.findUnique({
-      where: { id },
-      include: { _count: { select: { apiKeys: true, sessions: true, messages: true, contacts: true, webhooks: true } } },
-    })
-    if (!t) throw notFound("Tenant")
-    const { _count, ...rest } = t
-    return { ...rest, isSystem: t.name === SYSTEM_TENANT_NAME, counts: _count }
+    return toTenantDto(await orNotFound(tenantsRepository.findWithCounts(id), "Tenant"))
   },
 
-  async create(input: { name: string; maxSessions?: number | null; storeIncomingMedia?: boolean }) {
-    try {
-      return await prisma.tenant.create({ data: { ...input, name: input.name.trim() } })
-    } catch (err) {
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
-        throw conflict(`Le tenant "${input.name}" existe deja`)
-      }
-      throw err
-    }
+  profile(id: string) {
+    return orNotFound(tenantsRepository.findProfile(id), "Tenant")
   },
 
-  async update(id: string, input: TenantUpdate) {
-    const t = await prisma.tenant.findUnique({ where: { id } })
-    if (!t) throw notFound("Tenant")
-    if (t.name === SYSTEM_TENANT_NAME && (input.name || input.status === "suspended")) {
+  async create(input: TenantInput & { name: string }) {
+    const tenant = await uniqueName(input.name, () => tenantsRepository.create({ ...clean(input), name: input.name.trim() }))
+    return this.get(tenant.id)
+  },
+
+  async update(id: string, input: TenantInput) {
+    const current = await orNotFound(tenantsRepository.findById(id), "Tenant")
+    if (isSystemTenant(current) && (input.name || input.status === "suspended")) {
       throw conflict("Le tenant systeme ne peut pas etre renomme ni suspendu")
     }
-    try {
-      const updated = await prisma.tenant.update({ where: { id }, data: { ...input, name: input.name?.trim() } })
-      // Suspension : les sessions sont arretees (relance manuelle apres reactivation)
-      if (input.status === "suspended" && t.status !== "suspended") await sessionsService.stopAllForTenant(id)
-      return updated
-    } catch (err) {
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
-        throw conflict(`Le nom "${input.name}" est deja utilise`)
-      }
-      throw err
-    }
+    await uniqueName(input.name, () => tenantsRepository.update(id, clean(input)))
+    // Suspension : les sessions sont arretees (relance manuelle apres reactivation)
+    if (input.status === "suspended" && current.status !== "suspended") await sessionsService.stopAllForTenant(id)
+    return this.get(id)
   },
 
+  /** Supprime le tenant et toutes ses donnees (les appareils WhatsApp sont delies). */
   async remove(id: string) {
-    const t = await prisma.tenant.findUnique({ where: { id } })
-    if (!t) throw notFound("Tenant")
-    if (t.name === SYSTEM_TENANT_NAME) throw conflict("Le tenant systeme ne peut pas etre supprime")
-    const sessions = await prisma.waSession.findMany({ where: { tenantId: id }, select: { id: true } })
-    for (const s of sessions) await sessionsService.remove(id, s.id)
-    await prisma.tenant.delete({ where: { id } })
+    const tenant = await orNotFound(tenantsRepository.findById(id), "Tenant")
+    if (isSystemTenant(tenant)) throw conflict("Le tenant systeme ne peut pas etre supprime")
+    await sessionsService.removeAllForTenant(id)
+    await tenantsRepository.delete(id)
+    return tenant
+  },
+
+  /** Tenant systeme utilise par la cle admin (cree au premier appel, puis mis en cache). */
+  async systemTenantId() {
+    systemTenantId ??= (await tenantsRepository.upsertByName(SYSTEM_TENANT_NAME)).id
+    return systemTenantId
+  },
+
+  exists(id: string) {
+    return tenantsRepository.exists(id)
+  },
+
+  countCustomers() {
+    return tenantsRepository.countCustomers()
   },
 }

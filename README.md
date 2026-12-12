@@ -42,24 +42,20 @@ L'image applique les migrations au démarrage, sert l'API et le dashboard sur le
 
 ```
 src/
-├── main.ts                 démarrage, restauration des sessions, arrêt propre
-├── app.ts                  Fastify : plugins, erreurs, OpenAPI, dashboard statique
+├── main.ts                 démarrage : workers, restauration des sessions, arrêt propre
+├── app.ts                  assemble les plugins serveur et les routes des modules
 ├── config/env.ts           variables d'environnement validées (zod)
-├── infra/                  prisma, redis, logger, erreurs, bus d'événements, crypto, réseau (anti-SSRF), téléphones
-├── modules/
-│   ├── auth/               authentification par clé (X-API-Key), admin, X-Tenant-Id
-│   ├── api-keys/           clés API (sha256, préfixe visible, expiration, révocation)
-│   ├── tenants/            gestion des clients (admin)
-│   ├── whatsapp/           SessionManager (Baileys), état d'auth dans PostgreSQL, parsing entrant, contenu sortant
-│   ├── sessions/           API des sessions (création, QR, appairage, connect/disconnect/logout, historique)
-│   ├── messages/           envoi, file BullMQ, programmation, diffusion, conversations, statuts
-│   ├── media/              upload, stockage, liens signés
-│   ├── webhooks/           abonnements, livraisons signées et relances (BullMQ)
-│   ├── contacts/           carnet, tags, import CSV
-│   ├── stats/              statistiques, consommation (/usage), métriques Prometheus (/metrics)
-│   ├── audit/              journal des actions sensibles
-│   └── events/             flux SSE
-└── cli/                    CLI wsvc
+├── common/                 helpers sans dépendance : erreurs, enveloppe HTTP, pagination,
+│                           dates, collections, téléphones, crypto, schémas zod partagés
+├── infra/                  prisma (client + helpers), files BullMQ, logger, bus d'événements, réseau (anti-SSRF)
+├── server/                 plugins Fastify : contexte de requête, erreurs, sécurité, OpenAPI, dashboard statique
+├── modules/                un dossier par domaine, découpé en couches (voir ci-dessous)
+│   ├── auth/  api-keys/  tenants/  audit/
+│   ├── whatsapp/           sockets Baileys : SessionManager (registre) + ManagedSession (cycle de vie)
+│   ├── sessions/  messages/  conversations/  media/  contacts/  webhooks/
+│   ├── stats/  usage/      statistiques et consommation (compteurs journaliers)
+│   └── events/  metrics/  health/
+└── cli/                    CLI wsvc : context.ts + une commande par domaine dans commands/
 frontend/                   dashboard SvelteKit 2 / Svelte 5 (statique, servi par le backend)
 ├── src/styles/             tokens (couleurs clair/sombre), styles de base, classes partagées
 ├── src/lib/api/            client HTTP, flux SSE, types de l'API
@@ -69,6 +65,21 @@ frontend/                   dashboard SvelteKit 2 / Svelte 5 (statique, servi pa
 └── src/routes/             pages minces : assemblent les composants d'une feature
 test/                       tests unitaires et d'intégration (vitest, vraie base de test)
 ```
+
+Chaque module suit les mêmes couches, chacune dans son fichier :
+
+| Fichier | Rôle |
+|---|---|
+| `x.routes.ts` | déclare les routes (chemin, schéma, résumé OpenAPI) et pointe vers le contrôleur |
+| `x.schemas.ts` | schémas zod des requêtes (body, params, query) |
+| `x.controller.ts` | lit la requête typée (`Req<typeof schema>`), appelle le service, audite, fixe le code HTTP |
+| `x.service.ts` | règles métier ; ne dépend pas de Fastify et n'écrit aucune requête (il passe par les repositories) |
+| `x.repository.ts` | **seul** accès à la base, uniquement via l'ORM Prisma |
+| `x.mapper.ts` | transforme une ligne en objet de l'API (`toXDto`) |
+
+Le test `test/unit/architecture.test.ts` fait respecter ces règles : aucune requête SQL brute (`$queryRaw` / `$executeRaw`), `prisma` importé seulement par les repositories, contrôleurs et routes sans accès aux repositories, aucun fichier de plus de 250 lignes.
+
+Les vues de lecture sont tenues à jour par le traitement des messages, plutôt que recalculées par des requêtes SQL : `Conversation` (boîte de réception : dernier message, nombre de messages sans réponse) et `UsageDaily` (compteurs envoyés / reçus / échecs par tenant et par jour).
 
 - **PostgreSQL** stocke tout : tenants, clés, sessions avec leurs identifiants WhatsApp, messages, contacts, webhooks et médias (métadonnées).
 - **Redis / BullMQ** gère les files d'envoi (débit limité, relances, envois programmés) et de livraison des webhooks.

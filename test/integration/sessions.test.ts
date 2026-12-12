@@ -21,7 +21,7 @@ describe("etats de session", () => {
     const created = await app.inject({ method: "POST", url: "/api/v1/sessions", headers, payload: { name: "S", connect: false } })
     expect(created.statusCode).toBe(201)
     const id = data(created).id
-    expect(data(created).status).toBe("created")
+    expect(data(created)).toMatchObject({ status: "created", desiredState: "stopped" })
 
     const events: DomainEvent[] = []
     const off = bus.subscribe((e) => events.push(e))

@@ -1,12 +1,19 @@
+/**
+ * Cles API : creees aleatoirement (sk_live_ + 192 bits), stockees en SHA-256,
+ * affichees une seule fois. Les anciennes cles bcrypt restent verifiables.
+ */
 import bcrypt from "bcryptjs"
-import { notFound } from "../../infra/errors.js"
-import { randomToken, sha256 } from "../../infra/crypto.js"
-import { prisma } from "../../infra/prisma.js"
+import { randomToken, sha256 } from "../../common/crypto.js"
+import { notFound, orNotFound } from "../../common/errors.js"
+import { MINUTE_MS } from "../../common/dates.js"
+import { tenantsService } from "../tenants/tenants.service.js"
+import { toApiKeyDto } from "./api-keys.mapper.js"
+import { apiKeysRepository, type ApiKeyData } from "./api-keys.repository.js"
 
 const PREFIX_DISPLAY_LEN = 14
 const LEGACY_PREFIX_LEN = 8
 
-export interface ApiKeyMatch {
+export interface VerifiedKey {
   id: string
   tenantId: string
   tenantStatus: string
@@ -14,99 +21,58 @@ export interface ApiKeyMatch {
   lastUsed: Date | null
 }
 
-export function serializeApiKey(k: {
-  id: string
-  label: string
-  keyPrefix: string | null
-  tenantId: string
-  active: boolean
-  lastUsed: Date | null
-  expiresAt: Date | null
-  createdAt: Date
-  tenant?: { name: string }
-}) {
-  return {
-    id: k.id,
-    label: k.label,
-    keyPrefix: k.keyPrefix,
-    tenantId: k.tenantId,
-    tenantName: k.tenant?.name,
-    active: k.active,
-    expired: !!k.expiresAt && k.expiresAt < new Date(),
-    lastUsed: k.lastUsed,
-    expiresAt: k.expiresAt,
-    createdAt: k.createdAt,
-  }
-}
+const flatten = ({ tenant, ...key }: { tenant: { status: string } } & Omit<VerifiedKey, "tenantStatus">): VerifiedKey => ({
+  ...key,
+  tenantStatus: tenant.status,
+})
+
+/** Verifie qu'une cle existe (et appartient au tenant si fourni). */
+const assertKey = (id: string, tenantId?: string) => orNotFound(apiKeysRepository.findScoped(id, tenantId), "Cle API")
 
 export const apiKeysService = {
-  /** Cree une cle. La cle brute n'est retournee qu'une seule fois. */
+  /** Cree une cle. Le secret n'est retourne qu'une seule fois. */
   async create(tenantId: string, label = "Default", expiresAt?: Date | null) {
-    const tenant = await prisma.tenant.findUnique({ where: { id: tenantId } })
-    if (!tenant) throw notFound("Tenant")
-    const rawKey = `sk_live_${randomToken(24)}`
-    const key = await prisma.apiKey.create({
-      data: {
-        keyHash: sha256(rawKey),
-        hashAlgo: "sha256",
-        keyPrefix: rawKey.slice(0, PREFIX_DISPLAY_LEN),
-        label,
-        tenantId,
-        expiresAt: expiresAt ?? null,
-      },
+    if (!(await tenantsService.exists(tenantId))) throw notFound("Tenant")
+    const secret = `sk_live_${randomToken(24)}`
+    const key = await apiKeysRepository.create({
+      tenantId,
+      keyHash: sha256(secret),
+      hashAlgo: "sha256",
+      keyPrefix: secret.slice(0, PREFIX_DISPLAY_LEN),
+      label,
+      expiresAt: expiresAt ?? null,
     })
-    return { apiKey: rawKey, key: serializeApiKey(key) }
+    return { apiKey: secret, key: toApiKeyDto(key) }
   },
 
   /** Retrouve la cle correspondant a une valeur brute (O(1), pas de scan). */
-  async verify(rawKey: string): Promise<ApiKeyMatch | null> {
-    const select = { id: true, tenantId: true, expiresAt: true, lastUsed: true, tenant: { select: { status: true } } } as const
+  async verify(secret: string): Promise<VerifiedKey | null> {
+    const found = await apiKeysRepository.findActiveByHash(sha256(secret))
+    if (found) return flatten(found)
 
-    const found = await prisma.apiKey.findFirst({
-      where: { keyHash: sha256(rawKey), active: true },
-      select,
-    })
-    if (found) return { ...found, tenantStatus: found.tenant.status }
-
-    // Cles legacy (bcrypt) : uniquement les candidates ayant le meme prefixe
-    const legacy = await prisma.apiKey.findMany({
-      where: { hashAlgo: "bcrypt", active: true, keyPrefix: rawKey.slice(0, LEGACY_PREFIX_LEN) },
-      select: { ...select, keyHash: true },
-      take: 5,
-    })
-    for (const candidate of legacy) {
-      if (await bcrypt.compare(rawKey, candidate.keyHash)) {
-        return { ...candidate, tenantStatus: candidate.tenant.status }
-      }
+    for (const candidate of await apiKeysRepository.findLegacyCandidates(secret.slice(0, LEGACY_PREFIX_LEN))) {
+      if (await bcrypt.compare(secret, candidate.keyHash)) return flatten(candidate)
     }
     return null
   },
 
+  /** Date de derniere utilisation : au plus une ecriture par minute. */
   async touch(id: string, lastUsed: Date | null) {
-    // Evite une ecriture a chaque requete : au plus une fois par minute
-    if (lastUsed && Date.now() - lastUsed.getTime() < 60_000) return
-    await prisma.apiKey.update({ where: { id }, data: { lastUsed: new Date() } }).catch(() => undefined)
+    if (lastUsed && Date.now() - lastUsed.getTime() < MINUTE_MS) return
+    await apiKeysRepository.touch(id).catch(() => undefined)
   },
 
   async list(tenantId?: string) {
-    const keys = await prisma.apiKey.findMany({
-      where: tenantId ? { tenantId } : {},
-      include: { tenant: { select: { name: true } } },
-      orderBy: { createdAt: "desc" },
-    })
-    return keys.map(serializeApiKey)
+    return (await apiKeysRepository.list(tenantId)).map(toApiKeyDto)
   },
 
-  async update(id: string, data: { label?: string; active?: boolean; expiresAt?: Date | null }, tenantId?: string) {
-    const key = await prisma.apiKey.findUnique({ where: { id } })
-    if (!key || (tenantId && key.tenantId !== tenantId)) throw notFound("Cle API")
-    const updated = await prisma.apiKey.update({ where: { id }, data })
-    return serializeApiKey(updated)
+  async update(id: string, data: ApiKeyData, tenantId?: string) {
+    await assertKey(id, tenantId)
+    return toApiKeyDto(await apiKeysRepository.update(id, data))
   },
 
   async remove(id: string, tenantId?: string) {
-    const key = await prisma.apiKey.findUnique({ where: { id } })
-    if (!key || (tenantId && key.tenantId !== tenantId)) throw notFound("Cle API")
-    await prisma.apiKey.delete({ where: { id } })
+    await assertKey(id, tenantId)
+    await apiKeysRepository.delete(id)
   },
 }

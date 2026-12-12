@@ -22,13 +22,15 @@ model Tenant {
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
-  apiKeys   ApiKey[]
-  webhooks  Webhook[]
-  messages  Message[]
-  contacts  Contact[]
-  sessions  WaSession[]
-  media     Media[]
-  auditLogs AuditLog[]
+  apiKeys       ApiKey[]
+  webhooks      Webhook[]
+  messages      Message[]
+  contacts      Contact[]
+  sessions      WaSession[]
+  media         Media[]
+  auditLogs     AuditLog[]
+  conversations Conversation[]
+  usage         UsageDaily[]
 }
 
 // ─── ApiKey ──────────────────────────────────────────────────────────
@@ -188,6 +190,8 @@ model Message {
   broadcastId    String?
   scheduledAt    DateTime?
   sentAt         DateTime?
+  // Duree entre la prise en charge (ou l'heure programmee) et l'envoi effectif, en ms
+  processingMs   Int?
   deliveredAt    DateTime?
   readAt         DateTime?
   createdAt      DateTime   @default(now())
@@ -231,4 +235,37 @@ model AuditLog {
 
   @@index([tenantId, createdAt])
   @@index([action])
+}
+
+/// Vue "boite de reception" : une ligne par correspondant, tenue a jour a chaque message
+/// (dernier message, nom affiche, messages entrants sans reponse).
+model Conversation {
+  id            String   @id @default(cuid())
+  tenantId      String
+  tenant        Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  chatId        String
+  pushName      String?
+  lastMessageId String
+  lastMessageAt DateTime
+  lastDirection String
+  lastType      String
+  lastBody      String
+  lastStatus    String
+  unanswered    Int      @default(0)
+  updatedAt     DateTime @updatedAt
+
+  @@unique([tenantId, chatId])
+  @@index([tenantId, lastMessageAt])
+}
+
+/// Compteurs de consommation par tenant et par jour (UTC)
+model UsageDaily {
+  tenantId         String
+  tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  day              DateTime @db.Date
+  messagesSent     Int      @default(0)
+  messagesReceived Int      @default(0)
+  messagesFailed   Int      @default(0)
+
+  @@id([tenantId, day])
 }

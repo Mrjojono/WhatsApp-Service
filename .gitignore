@@ -24,7 +24,7 @@ src/generated/prisma/
 # Donnees locales (medias, sessions legacy)
 data/
 .test-media/
-sessions/
+/sessions/
 
 # IDE
 .vscode/

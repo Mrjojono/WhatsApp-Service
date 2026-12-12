@@ -1,10 +1,12 @@
 import { createServer, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
-import { hmacSha256 } from "../../src/infra/crypto.js"
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { hmacSha256 } from "../../src/common/crypto.js"
 import type { DomainEvent } from "../../src/infra/events.js"
 import { prisma } from "../../src/infra/prisma.js"
-import { webhooksService } from "../../src/modules/webhooks/webhooks.service.js"
+import { webhookDelivery } from "../../src/modules/webhooks/webhook-delivery.js"
+import { messageProcessor } from "../../src/modules/messages/message-processor.js"
+import { sessionManager } from "../../src/modules/whatsapp/session-manager.js"
 import { ADMIN, createTenant, data, fakeConnectedSession, getApp, mockWhatsApp, resetDb } from "./helpers.js"
 
 let server: Server
@@ -75,7 +77,7 @@ describe("webhooks", () => {
     await prisma.webhook.create({ data: { tenantId: tenant.id, url: receiverUrl, events: ["*"], secret: "s", active: false } })
     await prisma.webhook.create({ data: { tenantId: other.tenant.id, url: receiverUrl, events: ["*"], secret: "s" } })
 
-    await webhooksService.dispatch(evt("message.received", tenant.id, { id: "msg_1", chatId: "22890000001", body: "Bonjour" }))
+    await webhookDelivery.dispatch(evt("message.received", tenant.id, { id: "msg_1", chatId: "22890000001", body: "Bonjour" }))
     const deliveries = await prisma.webhookDelivery.findMany()
     expect(deliveries).toHaveLength(1)
     expect(deliveries[0]).toMatchObject({ webhookId: hook.id, eventId: "evt_1" })
@@ -91,12 +93,12 @@ describe("webhooks", () => {
     const app = await getApp()
     const { tenant, headers } = await createTenant("A")
     const hook = await prisma.webhook.create({ data: { tenantId: tenant.id, url: receiverUrl, events: ["*"], secret: "s" } })
-    const d = await webhooksService.createDelivery(hook.id, evt("message.status", tenant.id, {}))
+    const d = await webhookDelivery.createDelivery(hook.id, evt("message.status", tenant.id, {}))
 
     failNext = 2
-    await expect(webhooksService.deliver(d.id, { final: false })).rejects.toThrow("HTTP 500")
+    await expect(webhookDelivery.deliver(d.id, { final: false })).rejects.toThrow("HTTP 500")
     expect((await prisma.webhookDelivery.findUniqueOrThrow({ where: { id: d.id } })).status).toBe("pending")
-    await webhooksService.deliver(d.id, { final: true })
+    await webhookDelivery.deliver(d.id, { final: true })
     expect(await prisma.webhookDelivery.findUniqueOrThrow({ where: { id: d.id } })).toMatchObject({ status: "failed", attempts: 2, responseCode: 500 })
 
     const redeliver = await app.inject({ method: "POST", url: `/api/v1/webhooks/deliveries/${d.id}/redeliver`, headers })
@@ -118,9 +120,9 @@ describe("webhooks", () => {
   it("bus -> webhook de bout en bout", async () => {
     const { tenant } = await createTenant("A")
     await prisma.webhook.create({ data: { tenantId: tenant.id, url: receiverUrl, events: ["session.connected"], secret: "s" } })
-    await webhooksService.dispatch(evt("session.connected", tenant.id, { status: "connected" }))
+    await webhookDelivery.dispatch(evt("session.connected", tenant.id, { status: "connected" }))
     const d = await prisma.webhookDelivery.findFirstOrThrow()
-    await webhooksService.deliver(d.id, { final: true })
+    await webhookDelivery.deliver(d.id, { final: true })
     expect(JSON.parse(received[0].body)).toMatchObject({ type: "session.connected", data: { status: "connected" } })
   })
 })
@@ -201,19 +203,34 @@ describe("administration", () => {
 })
 
 describe("consommation et metriques", () => {
-  it("GET /usage : totaux de la periode et limites", async () => {
+  it("GET /usage : compteurs alimentes par le traitement des messages", async () => {
     const app = await getApp()
+    mockWhatsApp()
     const { tenant, headers } = await createTenant("A")
-    await prisma.message.createMany({
-      data: [
-        { tenantId: tenant.id, direction: "outgoing", chatId: "1", status: "delivered" },
-        { tenantId: tenant.id, direction: "outgoing", chatId: "1", status: "failed" },
-        { tenantId: tenant.id, direction: "incoming", chatId: "1", status: "received" },
-      ],
+    const sessionId = await fakeConnectedSession(tenant.id)
+    const job = (attemptsMade: number) => ({ attemptsMade, opts: { attempts: 3 } })
+
+    const send = async () =>
+      data(await app.inject({ method: "POST", url: "/api/v1/messages", headers, payload: { to: "22890000001", text: "Bonjour" } })).id
+    await messageProcessor.processSend(await send(), job(0))
+    vi.spyOn(sessionManager, "sendContent").mockRejectedValueOnce(new Error("socket ferme"))
+    await messageProcessor.processSend(await send(), job(2)) // derniere tentative : echec definitif
+    await messageProcessor.handleIncoming({
+      sessionId,
+      tenantId: tenant.id,
+      message: { key: { id: "IN_USAGE", remoteJid: "22890000001@s.whatsapp.net", fromMe: false }, message: { conversation: "Salut" } } as never,
     })
+
     const usage = data(await app.inject({ url: "/api/v1/usage", headers }))
     expect(usage.totals).toMatchObject({ messagesSent: 1, messagesReceived: 1, messagesFailed: 1 })
-    expect(usage.limits.sessions).toMatchObject({ used: 0, max: 5 })
+    expect(usage.daily).toHaveLength(1)
+    expect(usage.limits.sessions).toMatchObject({ used: 1, max: 5 })
+
+    const stats = data(await app.inject({ url: "/api/v1/stats?days=7", headers }))
+    expect(stats.daily).toHaveLength(7)
+    expect(stats.daily.at(-1)).toMatchObject({ outgoing: 1, incoming: 1 })
+    expect(stats.kpis).toMatchObject({ sent: 1, failed: 1, received: 1, successRate: 50 })
+    expect(stats.kpis.avgProcessingMs).toBeGreaterThanOrEqual(0)
   })
 
   it("GET /metrics protege par jeton, format Prometheus", async () => {

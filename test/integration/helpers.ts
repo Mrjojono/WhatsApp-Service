@@ -4,7 +4,7 @@ import { buildApp } from "../../src/app.js"
 import { prisma } from "../../src/infra/prisma.js"
 import { apiKeysService } from "../../src/modules/api-keys/api-keys.service.js"
 import { sendQueue } from "../../src/modules/messages/send.queue.js"
-import { deliveryQueue } from "../../src/modules/webhooks/webhooks.service.js"
+import { deliveryQueue } from "../../src/modules/webhooks/webhook-delivery.js"
 import { sessionManager } from "../../src/modules/whatsapp/session-manager.js"
 
 export const ADMIN = { "x-api-key": "test-admin-key-0123456789" }
@@ -20,7 +20,7 @@ export async function getApp() {
 
 export async function resetDb() {
   await prisma.$executeRawUnsafe(
-    `TRUNCATE "AuditLog", "SessionEvent", "WebhookDelivery", "Webhook", "Message", "Media", "Contact", "WaAuthKey", "WaSession", "ApiKey", "Tenant" CASCADE`,
+    `TRUNCATE "AuditLog", "Conversation", "UsageDaily", "SessionEvent", "WebhookDelivery", "Webhook", "Message", "Media", "Contact", "WaAuthKey", "WaSession", "ApiKey", "Tenant" CASCADE`,
   )
   await sendQueue.obliterate({ force: true })
   await deliveryQueue.obliterate({ force: true })

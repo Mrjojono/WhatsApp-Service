@@ -25,3 +25,13 @@ export const unprocessable = (message: string, code = "UNPROCESSABLE", details?:
   new AppError(422, code, message, details)
 export const tooMany = (message: string) => new AppError(429, "LIMIT_REACHED", message)
 export const sessionNotConnected = (message: string) => new AppError(409, "SESSION_NOT_CONNECTED", message)
+
+/** Attend une valeur et leve un 404 si elle est absente : `await orNotFound(repo.find(id), "Webhook")`. */
+export async function orNotFound<T>(value: Promise<T | null | undefined> | T | null | undefined, what: string): Promise<T> {
+  const resolved = await value
+  if (resolved === null || resolved === undefined) throw notFound(what)
+  return resolved
+}
+
+/** Message lisible d'une erreur inconnue. */
+export const errorMessage = (err: unknown) => (err instanceof Error ? err.message : String(err))

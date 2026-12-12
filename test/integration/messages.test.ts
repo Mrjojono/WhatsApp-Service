@@ -2,7 +2,7 @@ import type { WAMessage } from "baileys"
 import { afterAll, beforeEach, describe, expect, it } from "vitest"
 import { bus, type DomainEvent } from "../../src/infra/events.js"
 import { prisma } from "../../src/infra/prisma.js"
-import { messagesService } from "../../src/modules/messages/messages.service.js"
+import { messageProcessor } from "../../src/modules/messages/message-processor.js"
 import { sendQueue } from "../../src/modules/messages/send.queue.js"
 import { RECEIPT } from "../../src/modules/whatsapp/session-manager.js"
 import { createTenant, data, fakeConnectedSession, getApp, mockWhatsApp, resetDb, sent } from "./helpers.js"
@@ -41,7 +41,7 @@ describe("envoi", () => {
     expect(message).toMatchObject({ status: "queued", chatId: "22890123456", sessionId })
     expect(await sendQueue.getJob(message.id)).toBeTruthy()
 
-    await messagesService.processSend(message.id, job(0))
+    await messageProcessor.processSend(message.id, job(0))
     off()
     expect(sent[0]).toMatchObject({ sessionId, jid: "22890123456@s.whatsapp.net", content: { text: "Bonjour" } })
     const stored = await prisma.message.findUniqueOrThrow({ where: { id: message.id } })
@@ -53,7 +53,7 @@ describe("envoi", () => {
 
   it("message a boutons => envoi interactif", async () => {
     const res = await post("/api/v1/messages", { to: "22890123456", text: "Choix ?", buttons: [{ id: "y", text: "Oui" }] })
-    await messagesService.processSend(data(res).id, job(0))
+    await messageProcessor.processSend(data(res).id, job(0))
     expect(sent[0].content).toEqual({ interactive: "Choix ?" })
     const stored = await prisma.message.findUniqueOrThrow({ where: { id: data(res).id } })
     expect(stored.type).toBe("interactive")
@@ -78,10 +78,10 @@ describe("envoi", () => {
     const { vi } = await import("vitest")
     vi.mocked(sessionManager.sendContent).mockRejectedValue(new Error("socket ferme"))
 
-    await expect(messagesService.processSend(id, job(0))).rejects.toThrow("socket ferme")
+    await expect(messageProcessor.processSend(id, job(0))).rejects.toThrow("socket ferme")
     expect((await prisma.message.findUniqueOrThrow({ where: { id } })).status).toBe("queued")
 
-    await messagesService.processSend(id, job(2)) // derniere tentative
+    await messageProcessor.processSend(id, job(2)) // derniere tentative
     off()
     expect(await prisma.message.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: "failed", error: "socket ferme", attempts: 2 })
     expect(events).toContain("message.failed")
@@ -90,7 +90,7 @@ describe("envoi", () => {
     vi.mocked(sessionManager.sendContent).mockResolvedValue("WA_OK")
     const retry = await post(`/api/v1/messages/${id}/retry`, {})
     expect(data(retry).status).toBe("queued")
-    await messagesService.processSend(id, job(0))
+    await messageProcessor.processSend(id, job(0))
     expect((await prisma.message.findUniqueOrThrow({ where: { id } })).status).toBe("sent")
   })
 })
@@ -112,7 +112,7 @@ describe("programmation et annulation", () => {
     expect(await sendQueue.getJob(id)).toBeUndefined() // job delayed supprime
 
     // Meme si un job residuel s'executait, l'envoi est ignore
-    expect(await messagesService.processSend(id, job(0))).toEqual({ skipped: true })
+    expect(await messageProcessor.processSend(id, job(0))).toEqual({ skipped: true })
     expect(sent).toHaveLength(0)
 
     const again = await post(`/api/v1/messages/${id}/cancel`, {})
@@ -162,8 +162,8 @@ describe("reception et accuses", () => {
     const events: DomainEvent[] = []
     const off = bus.subscribe((e) => events.push(e))
     const evt = { sessionId, tenantId, message: incoming("IN1", { buttonsResponseMessage: { selectedButtonId: "yes", selectedDisplayText: "Oui" } }) }
-    await messagesService.handleIncoming(evt)
-    await messagesService.handleIncoming(evt)
+    await messageProcessor.handleIncoming(evt)
+    await messageProcessor.handleIncoming(evt)
     off()
 
     const rows = await prisma.message.findMany({ where: { direction: "incoming" } })
@@ -177,13 +177,13 @@ describe("reception et accuses", () => {
     const events: DomainEvent[] = []
     const off = bus.subscribe((e) => events.push(e))
     const id = data(await post("/api/v1/messages", { to: "22890123456", text: "x" })).id
-    await messagesService.processSend(id, job(0))
+    await messageProcessor.processSend(id, job(0))
     const externalId = (await prisma.message.findUniqueOrThrow({ where: { id } })).externalId!
 
-    await messagesService.handleReceipt({ sessionId, tenantId, externalId, status: RECEIPT.DELIVERY_ACK })
+    await messageProcessor.handleReceipt({ sessionId, tenantId, externalId, status: RECEIPT.DELIVERY_ACK })
     expect((await prisma.message.findUniqueOrThrow({ where: { id } })).status).toBe("delivered")
-    await messagesService.handleReceipt({ sessionId, tenantId, externalId, status: RECEIPT.READ })
-    await messagesService.handleReceipt({ sessionId, tenantId, externalId, status: RECEIPT.DELIVERY_ACK })
+    await messageProcessor.handleReceipt({ sessionId, tenantId, externalId, status: RECEIPT.READ })
+    await messageProcessor.handleReceipt({ sessionId, tenantId, externalId, status: RECEIPT.DELIVERY_ACK })
     const m = await prisma.message.findUniqueOrThrow({ where: { id } })
     off()
     expect(m.status).toBe("read")
@@ -194,7 +194,7 @@ describe("reception et accuses", () => {
   it("reaction recue => evenement message.reaction", async () => {
     const events: DomainEvent[] = []
     const off = bus.subscribe((e) => events.push(e))
-    await messagesService.handleIncoming({
+    await messageProcessor.handleIncoming({
       sessionId,
       tenantId,
       message: incoming("R1", { reactionMessage: { text: "👍", key: { id: "WA_X" } } }),
@@ -205,9 +205,9 @@ describe("reception et accuses", () => {
   })
 
   it("conversations et fil", async () => {
-    await messagesService.handleIncoming({ sessionId, tenantId, message: incoming("IN2", { conversation: "Salut" }) })
+    await messageProcessor.handleIncoming({ sessionId, tenantId, message: incoming("IN2", { conversation: "Salut" }) })
     await post("/api/v1/messages", { to: "22891111111", text: "Bonjour !" })
-    await messagesService.handleIncoming({ sessionId, tenantId, message: incoming("IN3", { conversation: "Merci" }) })
+    await messageProcessor.handleIncoming({ sessionId, tenantId, message: incoming("IN3", { conversation: "Merci" }) })
 
     const app = await getApp()
     const conv = data(await app.inject({ url: "/api/v1/conversations", headers }))
@@ -223,7 +223,7 @@ describe("reception et accuses", () => {
 describe("redemarrage", () => {
   it("les envois interrompus sont marques en echec", async () => {
     await prisma.message.create({ data: { tenantId, direction: "outgoing", chatId: "228", status: "processing" } })
-    expect(await messagesService.recoverInterrupted()).toBe(1)
+    expect(await messageProcessor.recoverInterrupted()).toBe(1)
     expect((await prisma.message.findFirstOrThrow()).status).toBe("failed")
   })
 })

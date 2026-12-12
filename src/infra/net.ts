@@ -5,7 +5,7 @@
 import { lookup } from "node:dns/promises"
 import net from "node:net"
 import { env } from "../config/env.js"
-import { badRequest } from "./errors.js"
+import { badRequest } from "../common/errors.js"
 
 export function isPrivateIp(ip: string): boolean {
   if (net.isIPv4(ip)) {

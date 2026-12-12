@@ -1,0 +1,33 @@
+.session {
+  @apply p-5 flex flex-col gap-4;
+}
+.head {
+  @apply flex items-start gap-3;
+}
+.phone-icon {
+  @apply w-10 h-10 rounded-full flex items-center justify-center shrink-0 bg-subtle text-warm-muted;
+}
+.online {
+  @apply bg-moss-light text-forest;
+}
+.identity {
+  @apply min-w-0 flex-1;
+}
+.name {
+  @apply text-sm font-medium truncate;
+}
+.phone {
+  @apply text-xs text-warm-muted truncate;
+}
+.tenant {
+  @apply text-[11px] text-warm-muted mt-0.5;
+}
+.status {
+  @apply flex items-center justify-between gap-2 text-xs text-warm-muted;
+}
+.buttons {
+  @apply flex gap-2 mt-auto;
+}
+.fill {
+  @apply flex-1;
+}

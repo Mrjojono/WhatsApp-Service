@@ -36,3 +36,6 @@ export function jidToChatId(jid: string): string {
   if (jid.endsWith("@s.whatsapp.net")) return jid.split("@")[0].split(":")[0]
   return jid
 }
+
+/** Normalise un numero facultatif (undefined si absent). */
+export const normalizeOptionalChatId = (input?: string) => (input ? normalizeChatId(input) : undefined)
