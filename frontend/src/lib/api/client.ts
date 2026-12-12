@@ -6,6 +6,8 @@
  *   erreur  { success: false, error: { code, message, requestId, details? } }
  * `request` renvoie `data` ; `requestWithMeta` renvoie aussi `meta` (pagination...).
  */
+import { base } from "$app/paths"
+
 const KEY_STORAGE = "ws_api_key"
 const TENANT_STORAGE = "ws_acting_tenant"
 const SERVER_STORAGE = "ws_api_url"
@@ -24,8 +26,16 @@ export function normalizeUrl(url: string) {
 export const apiUrl = () => stored(SERVER_STORAGE) || BUILD_API_URL
 /** Origine du backend, pour l'affichage (exemples curl, CLI...). */
 export const apiOrigin = () => apiUrl() || (typeof location !== "undefined" ? location.origin : "https://votre-serveur")
-/** Reference OpenAPI interactive, servie par le backend. */
-export const apiDocsUrl = () => `${apiUrl()}/api-docs`
+/**
+ * Reference OpenAPI interactive, servie par le backend :
+ * - backend connu (saisi a la connexion ou fixe au build) : <backend>/api-docs ;
+ * - dashboard servi par le backend lui-meme (pas de base) : /api-docs sur la meme origine ;
+ * - sinon (GitHub Pages sans serveur renseigne) : le guide du dashboard, faute d'adresse.
+ */
+export const apiDocsUrl = () => {
+  if (apiUrl()) return `${apiUrl()}/api-docs`
+  return base ? `${base}/docs` : "/api-docs"
+}
 
 function stored(key: string) {
   return typeof localStorage === "undefined" ? "" : (localStorage.getItem(key) ?? "")

@@ -4,7 +4,7 @@
     import { onMount, type Snippet } from "svelte";
     import { base } from "$app/paths";
     import { page } from "$app/state";
-    import { auth, theme } from "$lib/state";
+    import { auth, reloadIfOutdated, theme } from "$lib/state";
     import { ConfirmDialog, Toasts } from "$lib/components/ui";
     import { isPublicPath, LoginScreen, shell, ShortcutsModal, Sidebar, Splash, Topbar } from "$lib/components/layout";
 
@@ -15,6 +15,7 @@
     const current = $derived(shell.current(path));
 
     onMount(() => {
+        void reloadIfOutdated();
         theme.init();
         shell.init();
         auth.restore();
