@@ -60,6 +60,22 @@ describe("envoi", () => {
     expect((stored.payload as Record<string, unknown>).deliveredAs).toBe("native_flow")
   })
 
+  it("boutons refuses apres coup par WhatsApp => renvoi automatique en texte numerote", async () => {
+    const res = await post("/api/v1/messages", { to: "22890123456", text: "Choix ?", buttons: [{ id: "y", text: "Oui" }] })
+    await messageProcessor.processSend(data(res).id, job(0))
+    await messageProcessor.handleReceipt({ sessionId, tenantId, externalId: "WA_1", status: RECEIPT.ERROR })
+
+    expect(sent[1]).toMatchObject({ sessionId, content: { text: "Choix ?\n\n1. Oui" } })
+    const stored = await prisma.message.findUniqueOrThrow({ where: { id: data(res).id } })
+    expect(stored).toMatchObject({ status: "sent", externalId: "WA_2", error: null })
+    expect((stored.payload as Record<string, unknown>).deliveredAs).toBe("text")
+
+    // Si le texte est lui aussi refuse : echec definitif, sans boucle
+    await messageProcessor.handleReceipt({ sessionId, tenantId, externalId: "WA_2", status: RECEIPT.ERROR })
+    expect(sent).toHaveLength(2)
+    expect(await prisma.message.findUniqueOrThrow({ where: { id: data(res).id } })).toMatchObject({ status: "failed" })
+  })
+
   it("idempotence : meme cle (en-tete Idempotency-Key ou champ) => meme message", async () => {
     const a = await post("/api/v1/messages", { to: "22890123456", text: "x" }, { "idempotency-key": "order-42" })
     const b = await post("/api/v1/messages", { to: "22890123456", text: "x", idempotencyKey: "order-42" })

@@ -25,6 +25,8 @@ export interface OutgoingPayload {
   buttons?: ButtonDef[]
   /** true si le client a impose la session : pas de bascule vers une autre session */
   pinnedSession?: boolean
+  /** Boutons : format finalement utilise (les boutons natifs sont souvent refuses par WhatsApp) */
+  deliveredAs?: "native_flow" | "legacy_buttons" | "text"
 }
 
 export interface ResolvedMedia {

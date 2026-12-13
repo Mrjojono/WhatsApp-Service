@@ -18,7 +18,7 @@ import { mediaService } from "../media/media.service.js"
 import { tenantsRepository } from "../tenants/tenants.repository.js"
 import { usageService } from "../usage/usage.service.js"
 import { parseIncoming, type ParsedIncoming } from "../whatsapp/incoming.js"
-import { buildContent, type OutgoingPayload } from "../whatsapp/outgoing.js"
+import { buildContent, buildTextFallback, type OutgoingPayload } from "../whatsapp/outgoing.js"
 import { sessionManager } from "../whatsapp/session-manager.js"
 import type { IncomingEvent, ReceiptEvent } from "../whatsapp/whatsapp.types.js"
 import { isProgress, PENDING_STATUSES, statusFromReceipt } from "./message-status.js"
@@ -46,6 +46,32 @@ async function transmit(message: MessageRow, sessionId: string, payload: Outgoin
   }
   const media = payload.media ? await mediaService.resolve(message.tenantId, payload.media) : undefined
   return { externalId: await sessionManager.sendContent(sessionId, jid, buildContent(payload, media)), deliveredAs: undefined }
+}
+
+/**
+ * Boutons refuses apres coup par WhatsApp (accuse d'erreur, ex. 479) : le refus arrive
+ * apres l'envoi, donc le repli synchrone de sendInteractive ne s'est pas declenche.
+ * On renvoie le message en texte avec les choix numerotes. Retourne false si rien n'a ete renvoye.
+ */
+async function resendButtonsAsText(message: Pick<MessageRow, "id" | "type" | "payload" | "sessionId" | "chatId">) {
+  const payload = message.payload as unknown as OutgoingPayload
+  if (message.type !== "interactive" || payload.deliveredAs === "text" || !message.sessionId) return false
+  try {
+    const text = buildTextFallback(payload.text ?? "", payload.footer, payload.buttons ?? [])
+    const externalId = await sessionManager.sendContent(message.sessionId, chatIdToJid(message.chatId), { text })
+    const resent = await messagesRepository.update(message.id, {
+      status: "sent",
+      externalId,
+      error: null,
+      payload: asJson({ ...payload, deliveredAs: "text" }),
+    })
+    log.info({ messageId: message.id, refused: payload.deliveredAs }, "Boutons refuses par WhatsApp : message renvoye en texte")
+    await announce("message.status", resent)
+    return true
+  } catch (err) {
+    log.warn({ messageId: message.id, err: errorMessage(err) }, "Echec du renvoi en texte")
+    return false
+  }
 }
 
 /** Echec definitif : erreur de requete (400) ou derniere tentative. */
@@ -141,6 +167,7 @@ export const messageProcessor = {
     if (!next) return
     const message = await messagesRepository.findOutgoingByExternalId(tenantId, externalId)
     if (!message || !isProgress(message.status, next)) return
+    if (next === "failed" && (await resendButtonsAsText(message))) return
 
     const now = new Date()
     const updated = await messagesRepository.update(message.id, {

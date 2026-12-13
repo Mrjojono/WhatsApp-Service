@@ -14,6 +14,8 @@ const config = {
     // relative: false -> chemins absolus (/WhatsApp-Service/_app/...) : indispensable pour la page 404.html
     // de GitHub Pages, servie a n'importe quelle profondeur d'URL (/WhatsApp-Service/inbox/xyz...).
     paths: { base: process.env.BASE_PATH ?? "", relative: false },
+    // Detecte un nouveau deploiement (toutes les 5 min) : la navigation suivante recharge alors la page.
+    version: { pollInterval: 5 * 60_000 },
     alias: {
       $components: "src/lib/components",
       $styles: "src/styles",
