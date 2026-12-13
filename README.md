@@ -1,5 +1,9 @@
 # WhatsApp Service
 
+[![CI](https://github.com/Mrjojono/WhatsApp-Service/actions/workflows/ci.yml/badge.svg)](https://github.com/Mrjojono/WhatsApp-Service/actions/workflows/ci.yml)
+[![Licence MIT](https://img.shields.io/badge/licence-MIT-green.svg)](LICENSE)
+[![PRs bienvenues](https://img.shields.io/badge/PRs-bienvenues-brightgreen.svg)](CONTRIBUTING.md)
+
 API WhatsApp **auto-hébergée** et multi-clients. Vous liez un numéro en scannant un QR code (comme WhatsApp Web), puis vous envoyez et recevez des messages depuis une API REST, un dashboard web ou la ligne de commande `wsvc`.
 
 - **Envoi** : texte, images, vidéos, audio et notes vocales, documents, localisation, boutons interactifs. Envois programmés et diffusions personnalisées (`{{name}}`).
@@ -174,3 +178,13 @@ La migration `20261211162900_v2_refonte` convertit les données existantes :
 - **MongoDB n'est plus utilisé.** Les identifiants WhatsApp sont maintenant stockés dans PostgreSQL, donc chaque **session doit être reliée une fois** : rescannez le QR code depuis le dashboard ou avec `wsvc sessions qr <id>`.
 - **Clés API v1** (bcrypt) : les clés créées avec un préfixe restent valides. Les plus anciennes, sans préfixe, doivent être régénérées.
 - **Contrat API v2** : les réponses sont enveloppées (`{ success, data, meta }` / `{ success: false, error }`), les routes de session deviennent `connect|disconnect|logout`, la signature des webhooks passe en `v1=` avec horodatage, et les clés commencent par `sk_live_`. Les intégrations existantes doivent être adaptées.
+
+## Contribuer
+
+Les contributions sont bienvenues ! Le [guide de contribution](CONTRIBUTING.md) explique comment installer le projet, les règles de code et le déroulement d'une pull request. Merci de respecter le [code de conduite](CODE_OF_CONDUCT.md).
+
+Pour signaler une faille de sécurité, n'ouvrez pas d'issue publique : suivez la [politique de sécurité](SECURITY.md).
+
+## Licence
+
+[MIT](LICENSE) © Mrjojono et les contributeurs.

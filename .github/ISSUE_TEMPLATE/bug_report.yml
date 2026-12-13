@@ -1,0 +1,56 @@
+name: Signaler un bug
+description: Quelque chose ne fonctionne pas comme prévu.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Merci de prendre le temps de signaler ce problème. Pour une faille de sécurité, n'utilisez pas ce formulaire : suivez [SECURITY.md](https://github.com/Mrjojono/WhatsApp-Service/blob/main/SECURITY.md).
+        **Masquez vos clés API, numéros de téléphone et secrets** dans tout ce que vous collez ici.
+  - type: textarea
+    id: description
+    attributes:
+      label: Que se passe-t-il ?
+      description: Décrivez le problème et ce que vous attendiez à la place.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Étapes pour reproduire
+      placeholder: |
+        1. Créer une session et scanner le QR code
+        2. Envoyer POST /api/v1/messages avec …
+        3. Le message reste en statut « queued »
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Partie concernée
+      options:
+        - API
+        - Dashboard
+        - CLI wsvc
+        - Connexion WhatsApp (sessions, QR code)
+        - Webhooks
+        - Installation / Docker
+        - Autre
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Journaux
+      description: Les lignes utiles des journaux du serveur, ou la réponse d'erreur de l'API (avec son `requestId`).
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Commit ou tag utilisé (`git rev-parse --short HEAD`).
+  - type: input
+    id: environment
+    attributes:
+      label: Environnement
+      placeholder: "Docker / Node 22, Ubuntu 24.04, Chrome 131…"
