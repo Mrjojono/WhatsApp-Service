@@ -1,0 +1,1 @@
+import{p as o,a as h,f as l}from"./grU0k2KE.js";import{t as m}from"./CRl5upV_.js";import{a as p}from"./BJWv2WbO.js";import"./BFcf5hYb.js";var f=l('<div class="skeleton svelte-19f3yks"></div>');function g(s,t){let a=o(t,"width",3,"100%"),r=o(t,"height",3,"20px");var e=f();let i;m(()=>i=p(e,"",i,{width:a(),height:r()})),h(s,e)}export{g as S};
