@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ─── Dashboard (SvelteKit statique) ─────────────────────────────
-FROM node:22-alpine AS frontend
+FROM node:26-alpine AS frontend
 WORKDIR /app/frontend
 COPY frontend/package*.json ./
 RUN npm ci
@@ -9,7 +9,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # ─── Backend (TypeScript -> dist) ───────────────────────────────
-FROM node:22-alpine AS backend
+FROM node:26-alpine AS backend
 WORKDIR /app
 COPY package*.json prisma.config.ts ./
 COPY prisma ./prisma
@@ -19,7 +19,7 @@ COPY src ./src
 RUN npx tsc -p tsconfig.build.json && npm prune --omit=dev --ignore-scripts
 
 # ─── Image finale ───────────────────────────────────────────────
-FROM node:22-alpine
+FROM node:26-alpine
 WORKDIR /app
 ENV NODE_ENV=production \
     PORT=3000 \
