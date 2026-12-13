@@ -144,7 +144,14 @@ export class ManagedSession {
       return this.host.finalize(this, "disconnected", "qr_timeout")
     }
 
-    const delay = code === DisconnectReason.restartRequired ? 0 : backoff(this.attempts)
+    if (code === DisconnectReason.restartRequired) {
+      // Normal juste apres le scan du QR : WhatsApp demande de rouvrir la connexion
+      log.info({ sessionId: this.id }, "Redemarrage demande par WhatsApp, reconnexion immediate")
+      await this.setStatus("connecting", { lastDisconnectReason: null })
+      return this.scheduleReconnect(0)
+    }
+
+    const delay = backoff(this.attempts)
     this.attempts++
     log.info({ sessionId: this.id, reason, delay }, "Connexion perdue, reconnexion programmee")
     await this.setStatus("reconnecting", { lastDisconnectReason: String(reason) })
