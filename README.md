@@ -12,6 +12,20 @@ API WhatsApp **auto-hébergée** et multi-clients. Vous liez un numéro en scann
 
 > Le service utilise [Baileys](https://github.com/WhiskeySockets/Baileys), une bibliothèque non officielle. Il n'est pas affilié à WhatsApp ni à Meta. Respectez les conditions d'utilisation de WhatsApp et évitez le spam, qui mène au bannissement du numéro.
 
+![Vue d'ensemble du dashboard](docs/screenshots/dashboard.png)
+
+## Captures d'écran
+
+Les captures montrent des données fictives.
+
+| | |
+|---|---|
+| ![Boîte de réception](docs/screenshots/inbox.png) **Conversations** : boîte de réception, réponse directe, messages sans réponse | ![Sessions](docs/screenshots/sessions.png) **Sessions** : numéros liés, QR code en direct, état de connexion |
+| ![Messages](docs/screenshots/messages.png) **Messages** : historique, envois programmés, échecs, diffusions | ![Contacts](docs/screenshots/contacts.png) **Contacts** : étiquettes, import, envoi groupé |
+| ![Webhooks](docs/screenshots/webhooks.png) **Webhooks** : événements, historique des livraisons, vérification de signature | ![Consommation](docs/screenshots/usage.png) **Consommation** : volumes par jour et limites du compte |
+| ![Clés API](docs/screenshots/api-keys.png) **Clés API** : création, expiration, révocation | ![Tenants](docs/screenshots/tenants.png) **Tenants** (admin) : clients, limites, suspension |
+| ![Thème sombre](docs/screenshots/dashboard-dark.png) **Thème sombre** | ![Connexion](docs/screenshots/login.png) **Connexion** par clé API ou clé admin |
+
 ## Démarrage rapide
 
 Prérequis : Node.js ≥ 22 et Docker (pour PostgreSQL et Redis).
@@ -40,31 +54,7 @@ L'image applique les migrations au démarrage, sert l'API et le dashboard sur le
 
 ## Architecture
 
-```
-src/
-├── main.ts                 démarrage : workers, restauration des sessions, arrêt propre
-├── app.ts                  assemble les plugins serveur et les routes des modules
-├── config/env.ts           variables d'environnement validées (zod)
-├── common/                 helpers sans dépendance : erreurs, enveloppe HTTP, pagination,
-│                           dates, collections, téléphones, crypto, schémas zod partagés
-├── infra/                  prisma (client + helpers), files BullMQ, logger, bus d'événements, réseau (anti-SSRF)
-├── server/                 plugins Fastify : contexte de requête, erreurs, sécurité, OpenAPI, dashboard statique
-├── modules/                un dossier par domaine, découpé en couches (voir ci-dessous)
-│   ├── auth/  api-keys/  tenants/  audit/
-│   ├── whatsapp/           sockets Baileys : SessionManager (registre) + ManagedSession (cycle de vie)
-│   ├── sessions/  messages/  conversations/  media/  contacts/  webhooks/
-│   ├── stats/  usage/      statistiques et consommation (compteurs journaliers)
-│   └── events/  metrics/  health/
-└── cli/                    CLI wsvc : context.ts + une commande par domaine dans commands/
-frontend/                   dashboard SvelteKit 2 / Svelte 5 (statique, servi par le backend)
-├── src/styles/             tokens (couleurs clair/sombre), styles de base, classes partagées
-├── src/lib/api/            client HTTP, flux SSE, types de l'API
-├── src/lib/state/          état global (auth, thème, toasts, temps réel)
-├── src/lib/components/     ui/ (composants réutilisables), layout/ (shell), charts/
-├── src/lib/features/<x>/   un dossier par écran : x.svelte.ts (logique) + Composant.svelte + Composant.css
-└── src/routes/             pages minces : assemblent les composants d'une feature
-test/                       tests unitaires et d'intégration (vitest, vraie base de test)
-```
+Le backend (`src/`) est découpé en modules, un par domaine (sessions, messages, conversations, contacts, webhooks…). Le dashboard (`frontend/`) est une application SvelteKit statique, servie par le backend.
 
 Chaque module suit les mêmes couches, chacune dans son fichier :
 
