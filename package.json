@@ -23,8 +23,8 @@
     "postinstall": "prisma generate"
   },
   "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "author": "Mrjojono",
+  "license": "MIT",
   "dependencies": {
     "@fastify/cors": "^11.2.0",
     "@fastify/helmet": "^13.2.1",
@@ -68,5 +68,13 @@
   },
   "engines": {
     "node": ">=22"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Mrjojono/WhatsApp-Service.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Mrjojono/WhatsApp-Service/issues"
+  },
+  "homepage": "https://github.com/Mrjojono/WhatsApp-Service#readme"
 }

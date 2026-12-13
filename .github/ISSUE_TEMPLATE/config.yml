@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Signaler une faille de sécurité
+    url: https://github.com/Mrjojono/WhatsApp-Service/security/advisories/new
+    about: En privé, pour qu'elle soit corrigée avant d'être rendue publique.
+  - name: Guide de contribution
+    url: https://github.com/Mrjojono/WhatsApp-Service/blob/main/CONTRIBUTING.md
+    about: Installer le projet, règles de code et déroulement d'une pull request.

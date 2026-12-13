@@ -1,0 +1,10 @@
+{
+  "semi": false,
+  "printWidth": 140,
+  "overrides": [
+    {
+      "files": "*.svelte",
+      "options": { "semi": true, "tabWidth": 4 }
+    }
+  ]
+}

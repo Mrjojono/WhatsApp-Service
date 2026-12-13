@@ -1,0 +1,27 @@
+name: Proposer une fonctionnalité
+description: Une idée pour améliorer le service.
+labels: [amélioration]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Quel besoin ?
+      description: Le problème que vous rencontrez, ou ce que vous aimeriez pouvoir faire.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Solution envisagée
+      description: Comment vous verriez la chose (route d'API, écran du dashboard, commande CLI…).
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Ce que vous faites aujourd'hui à la place, ou d'autres solutions possibles.
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contribution
+      options:
+        - label: Je peux proposer une pull request pour cette fonctionnalité.

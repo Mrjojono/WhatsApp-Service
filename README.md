@@ -1,5 +1,9 @@
 # WhatsApp Service
 
+[![CI](https://github.com/Mrjojono/WhatsApp-Service/actions/workflows/ci.yml/badge.svg)](https://github.com/Mrjojono/WhatsApp-Service/actions/workflows/ci.yml)
+[![Licence MIT](https://img.shields.io/badge/licence-MIT-green.svg)](LICENSE)
+[![PRs bienvenues](https://img.shields.io/badge/PRs-bienvenues-brightgreen.svg)](CONTRIBUTING.md)
+
 API WhatsApp **auto-hébergée** et multi-clients. Vous liez un numéro en scannant un QR code (comme WhatsApp Web), puis vous envoyez et recevez des messages depuis une API REST, un dashboard web ou la ligne de commande `wsvc`.
 
 - **Envoi** : texte, images, vidéos, audio et notes vocales, documents, localisation, boutons interactifs. Envois programmés et diffusions personnalisées (`{{name}}`).
@@ -11,6 +15,20 @@ API WhatsApp **auto-hébergée** et multi-clients. Vous liez un numéro en scann
 - **CLI `wsvc`** : affiche le QR code dans le terminal, envoie des messages et suit les événements en direct.
 
 > Le service utilise [Baileys](https://github.com/WhiskeySockets/Baileys), une bibliothèque non officielle. Il n'est pas affilié à WhatsApp ni à Meta. Respectez les conditions d'utilisation de WhatsApp et évitez le spam, qui mène au bannissement du numéro.
+
+![Vue d'ensemble du dashboard](docs/screenshots/dashboard.png)
+
+## Captures d'écran
+
+Les captures montrent des données fictives.
+
+| | |
+|---|---|
+| ![Boîte de réception](docs/screenshots/inbox.png) **Conversations** : boîte de réception, réponse directe, messages sans réponse | ![Sessions](docs/screenshots/sessions.png) **Sessions** : numéros liés, QR code en direct, état de connexion |
+| ![Messages](docs/screenshots/messages.png) **Messages** : historique, envois programmés, échecs, diffusions | ![Contacts](docs/screenshots/contacts.png) **Contacts** : étiquettes, import, envoi groupé |
+| ![Webhooks](docs/screenshots/webhooks.png) **Webhooks** : événements, historique des livraisons, vérification de signature | ![Consommation](docs/screenshots/usage.png) **Consommation** : volumes par jour et limites du compte |
+| ![Clés API](docs/screenshots/api-keys.png) **Clés API** : création, expiration, révocation | ![Tenants](docs/screenshots/tenants.png) **Tenants** (admin) : clients, limites, suspension |
+| ![Thème sombre](docs/screenshots/dashboard-dark.png) **Thème sombre** | ![Connexion](docs/screenshots/login.png) **Connexion** par clé API ou clé admin |
 
 ## Démarrage rapide
 
@@ -40,31 +58,7 @@ L'image applique les migrations au démarrage, sert l'API et le dashboard sur le
 
 ## Architecture
 
-```
-src/
-├── main.ts                 démarrage : workers, restauration des sessions, arrêt propre
-├── app.ts                  assemble les plugins serveur et les routes des modules
-├── config/env.ts           variables d'environnement validées (zod)
-├── common/                 helpers sans dépendance : erreurs, enveloppe HTTP, pagination,
-│                           dates, collections, téléphones, crypto, schémas zod partagés
-├── infra/                  prisma (client + helpers), files BullMQ, logger, bus d'événements, réseau (anti-SSRF)
-├── server/                 plugins Fastify : contexte de requête, erreurs, sécurité, OpenAPI, dashboard statique
-├── modules/                un dossier par domaine, découpé en couches (voir ci-dessous)
-│   ├── auth/  api-keys/  tenants/  audit/
-│   ├── whatsapp/           sockets Baileys : SessionManager (registre) + ManagedSession (cycle de vie)
-│   ├── sessions/  messages/  conversations/  media/  contacts/  webhooks/
-│   ├── stats/  usage/      statistiques et consommation (compteurs journaliers)
-│   └── events/  metrics/  health/
-└── cli/                    CLI wsvc : context.ts + une commande par domaine dans commands/
-frontend/                   dashboard SvelteKit 2 / Svelte 5 (statique, servi par le backend)
-├── src/styles/             tokens (couleurs clair/sombre), styles de base, classes partagées
-├── src/lib/api/            client HTTP, flux SSE, types de l'API
-├── src/lib/state/          état global (auth, thème, toasts, temps réel)
-├── src/lib/components/     ui/ (composants réutilisables), layout/ (shell), charts/
-├── src/lib/features/<x>/   un dossier par écran : x.svelte.ts (logique) + Composant.svelte + Composant.css
-└── src/routes/             pages minces : assemblent les composants d'une feature
-test/                       tests unitaires et d'intégration (vitest, vraie base de test)
-```
+Le backend (`src/`) est découpé en modules, un par domaine (sessions, messages, conversations, contacts, webhooks…). Le dashboard (`frontend/`) est une application SvelteKit statique, servie par le backend.
 
 Chaque module suit les mêmes couches, chacune dans son fichier :
 
@@ -184,3 +178,13 @@ La migration `20261211162900_v2_refonte` convertit les données existantes :
 - **MongoDB n'est plus utilisé.** Les identifiants WhatsApp sont maintenant stockés dans PostgreSQL, donc chaque **session doit être reliée une fois** : rescannez le QR code depuis le dashboard ou avec `wsvc sessions qr <id>`.
 - **Clés API v1** (bcrypt) : les clés créées avec un préfixe restent valides. Les plus anciennes, sans préfixe, doivent être régénérées.
 - **Contrat API v2** : les réponses sont enveloppées (`{ success, data, meta }` / `{ success: false, error }`), les routes de session deviennent `connect|disconnect|logout`, la signature des webhooks passe en `v1=` avec horodatage, et les clés commencent par `sk_live_`. Les intégrations existantes doivent être adaptées.
+
+## Contribuer
+
+Les contributions sont bienvenues ! Le [guide de contribution](CONTRIBUTING.md) explique comment installer le projet, les règles de code et le déroulement d'une pull request. Merci de respecter le [code de conduite](CODE_OF_CONDUCT.md).
+
+Pour signaler une faille de sécurité, n'ouvrez pas d'issue publique : suivez la [politique de sécurité](SECURITY.md).
+
+## Licence
+
+[MIT](LICENSE) © Mrjojono et les contributeurs.
